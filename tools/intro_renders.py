@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Display transforms of the FACET release for small tiles: every stored product as an RGB image.
 
-The transforms follow the homepage's clips (``make_homepage_clips.py``), adapted to tiles of
-96 x 72 px on the opening splash's wall:
+The transforms follow the homepage's overview figure (``assets/hero.jpg``), adapted to the tiles
+of 40 x 30 px on the opening splash's wall:
 
-* depth: the 12-bit codes (millimetres) as a ramp from blue (near) to green (far), stretched over
-  the depths the frame holds;
+* depth: the 12-bit codes (millimetres) through the Turbo colormap, dark for near and red for far,
+  stretched over the depths the frame holds;
 * surface normals: the stored encoding with its blue channel inverted, as the viewer shows them;
 * edges: thresholded and thickened, so that the lines survive the reduction;
-* optical flow: low magnitudes cut, the rest stretched to full brightness;
-* instance tracks: every visible mask tinted in its track's colour, with its box, over the RGB;
-* the end-effector trace: where the two end effectors are in the frame and where they were in the
-  seconds around it, over the RGB;
-* the DINOv2 and CLIP token codes: one coloured square per patch, its hue a hash of its code;
-* the subtask intervals and the camera pose: drawn from the Parquet records.
+* optical flow: what stands still is dark, what moves is bright;
+* instance tracks: every visible mask as a solid colour over the RGB;
+* the end-effector trace: where each end effector went around the frame, as a coloured curve, and
+  where it is now;
+* the DINOv2 and CLIP token codes: one colour per patch, its hue a hash of its code, as a smooth
+  colour field; CLIP's coarser patches show as soft dots on a darker field.
 
 Every function returns a uint8 RGB array of the tile's size, and raises ``ValueError`` when the
 frame holds nothing to show, so that the caller can show another product instead.
@@ -22,7 +22,6 @@ frame holds nothing to show, so that the caller can show another product instead
 from __future__ import annotations
 
 import base64
-import math
 from collections.abc import Sequence
 from typing import Any
 
@@ -30,31 +29,53 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 BACKDROP = (11, 15, 20)                     # the splash's background; for pixels without a value
-DEPTH_NEAR, DEPTH_FAR = (13, 170, 255), (53, 255, 125)
 DEPTH_VALID = (20, 4000)                    # 12-bit depth codes outside this range are missing
+DEPTH_FAR = 0.9                             # where the depth range ends on the colormap, short of its darkest red
 EDGE_THRESHOLD = 56                         # the stored edges are anti-aliased gray levels
+FLOW_NOISE = 8.0                            # magnitudes up to this are compression noise
 FLOW_FLOOR_CAP = 48.0                       # the smallest magnitude that is stretched to full brightness
-FLOW_MOTION = 0.01                          # the share of pixels that must move
-MASK_ALPHA = 0.55
-TRACE_BEFORE, TRACE_AFTER = 45, 15          # the frames of the end-effector trace around the frame
-EE_COLOURS = {"left_ee": (255, 221, 87), "right_ee": (86, 180, 233)}
-MARKER_FILL = (250, 244, 252)
-PADDING_COLOUR = (242, 109, 161)            # the patches that pad the token grid to its input size
+FLOW_MOTION = 0.08                          # the share of the frame that must move, and half of it clearly
+FLOW_BACKGROUND = (8, 10, 22)               # what stands still
+MASK_ALPHA = 0.78
+TRACE_BEFORE, TRACE_AFTER = 240, 80         # the frames of the end-effector trace around the frame
+TRACE_COLOURS = {"left_ee": ((30, 80, 230), (90, 230, 250)), "right_ee": ((250, 150, 30), (235, 40, 40))}   # oldest, newest
+MARKER_COLOUR = (255, 255, 255)
 CODE_SATURATION, CODE_VALUE = 0.55, 0.95
+PADDING_COLOUR = (242, 109, 161)            # the patches that pad the token grid to its input size
 GOLDEN_RATIO = 0.61803398875
-TRACK_COLOURS = ((255, 127, 14), (23, 190, 207), (227, 119, 194), (255, 221, 51), (170, 255, 60),
-                 (148, 103, 189), (140, 86, 75), (255, 120, 200), (80, 180, 255), (219, 219, 141))
+FIELD_BLUR = 0.7                            # in patches: how soft the DINOv2 colour field is
+DOT_FIELD_BLUR = 2.2                        # in patches: how soft the field under CLIP's dots is
+DOT_FIELD_SHADE = 0.45                      # how dark that field is, next to the dots
+DOT_SIGMA = 0.26                            # in patches: the radius of CLIP's dots
+TRACK_COLOURS = ((230, 60, 220), (120, 230, 60), (240, 70, 60), (60, 200, 235), (250, 220, 60),
+                 (255, 140, 40), (150, 110, 240), (60, 220, 170), (255, 90, 180), (200, 220, 60))
+SUPERSAMPLE = 4                             # overlays are drawn at this many times the tile's size, then reduced
 
-TIMELINE_COLOURS = ((47, 111, 180), (46, 159, 176), (126, 107, 181), (184, 98, 122))
-PLOT_INK = (42, 54, 70)
-AXIS_COLOURS = ((201, 80, 58), (79, 143, 75), (44, 95, 168))
-POSITIVE, NEGATIVE, NEUTRAL = (201, 80, 58), (44, 95, 168), (244, 246, 248)
+# Google's Turbo colormap, every eighth entry of the 256-entry table, as 33 RGB triples
+TURBO = np.frombuffer(base64.b64decode("MBI7OSpzQECiRFbHRmvjRoD2QpT/N6j6KLzrHM3YGN3CH+mvMvKYTvl9bf5ii/9LpPw8ufY1zew039837s86+L45/aw0/pYr+34h9GYX61AO3z8I0C8FviECqRYBkgsBegQD"), dtype=np.uint8).reshape(33, 3)
 
 
 def shrink(image: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """Reduce an RGB frame to a tile's size, with antialiasing."""
     resized = Image.fromarray(np.ascontiguousarray(image, dtype=np.uint8)).resize(size, Image.LANCZOS)
     return np.asarray(resized)
+
+
+def turbo(share: np.ndarray) -> np.ndarray:
+    """Map values in [0, 1] through the Turbo colormap.
+
+    Args:
+        share: Where each value lies between the colormap's two ends.
+
+    Returns:
+        Colors of the same shape with a trailing axis of three, as uint8.
+    """
+    position = np.clip(share, 0, 1) * 32
+    low = np.floor(position).astype(np.int64)
+    high = np.minimum(low + 1, 32)
+    mix = (position - low)[..., None]
+    colours = TURBO[low].astype(np.float32) * (1 - mix) + TURBO[high].astype(np.float32) * mix
+    return colours.round().astype(np.uint8)
 
 
 def depth(codes: np.ndarray, size: tuple[int, int]) -> np.ndarray:
@@ -74,14 +95,14 @@ def depth(codes: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     valid = (values >= DEPTH_VALID[0]) & (values < DEPTH_VALID[1])
     if valid.mean() < 0.2:
         raise ValueError("the depth frame holds too few depths")
-    low, high = np.percentile(values[valid], (1, 99))
+    low, high = np.percentile(values[valid], (2, 98))
     if high - low < 0.25 * high:                               # a flat scene: keep a span around it anyway
         middle = (low + high) / 2
         low, high = middle - 0.125 * high, middle + 0.125 * high
-    share = np.clip((values.astype(np.float32) - low) / (high - low), 0, 1)[..., None]
-    image = np.array(DEPTH_NEAR, dtype=np.float32) + share * (np.array(DEPTH_FAR, dtype=np.float32) - DEPTH_NEAR)
+    share = np.clip((values.astype(np.float32) - low) / (high - low), 0, 1) * DEPTH_FAR
+    image = turbo(share)
     image[~valid] = BACKDROP
-    return shrink(image.round().astype(np.uint8), size)
+    return shrink(image, size)
 
 
 def normal(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
@@ -113,7 +134,7 @@ def edge(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 
 
 def flow(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
-    """Return a stored optical-flow frame as a tile: what stands still is black, what moves is bright.
+    """Return a stored optical-flow frame as a tile: what stands still is dark, what moves is bright.
 
     Args:
         frame: The stored colour visualisation (hue the direction, brightness the magnitude).
@@ -123,16 +144,19 @@ def flow(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
         The tile.
 
     Raises:
-        ValueError: If hardly anything moves in the frame.
+        ValueError: If too little of the frame moves, which would leave the tile almost dark.
     """
-    magnitude = frame.max(axis=2)
-    moving = magnitude[magnitude > 8].astype(np.float32)
+    magnitude = frame.max(axis=2).astype(np.float32)
+    moving = magnitude[magnitude > FLOW_NOISE]
     if moving.size < FLOW_MOTION * magnitude.size:
         raise ValueError("hardly anything moves in the frame")
     cap = max(float(np.percentile(moving, 98)), FLOW_FLOOR_CAP)
-    floor = 0.3 * cap
-    stretched = np.clip((frame.astype(np.float32) - floor) / (cap - floor), 0, 1) * 255
-    return shrink(stretched.round().astype(np.uint8), size)
+    if (magnitude >= 0.35 * cap).mean() < 0.5 * FLOW_MOTION:
+        raise ValueError("only a corner of the frame moves")
+    share = np.clip((frame.astype(np.float32) - 0.2 * cap) / (0.8 * cap), 0, 1) ** 0.75
+    tile = share * 255
+    tile[magnitude <= FLOW_NOISE] = FLOW_BACKGROUND
+    return shrink(tile.round().astype(np.uint8), size)
 
 
 def decode_mask(rle: bytes, height: int, width: int) -> np.ndarray:
@@ -174,7 +198,7 @@ def decode_mask(rle: bytes, height: int, width: int) -> np.ndarray:
 
 
 def instance(rgb: np.ndarray, records: Sequence[dict[str, Any]], size: tuple[int, int]) -> np.ndarray:
-    """Return a frame's instance tracks as a tile: masks tinted in their track's colour, and boxes.
+    """Return a frame's instance tracks as a tile: every visible mask as a solid colour over the frame.
 
     Args:
         rgb: The frame.
@@ -186,43 +210,41 @@ def instance(rgb: np.ndarray, records: Sequence[dict[str, Any]], size: tuple[int
         The tile.
 
     Raises:
-        ValueError: If no instance is visible in the frame.
+        ValueError: If no instance is visible in the frame, or a mask does not fit the frame.
     """
-    tile = shrink(rgb, size).astype(np.float32)
-    boxes: list[tuple[tuple[float, float, float, float], tuple[int, int, int]]] = []
-    for record in sorted((record for record in records if record["visible"]), key=lambda record: -_box_area(record["bbox_xyxy_norm"]))[:8]:
-        colour = np.array(TRACK_COLOURS[record["track_id"] % len(TRACK_COLOURS)], dtype=np.float32)
-        left, top, right, bottom = record["bbox_xyxy_norm"]
-        box = (left * size[0], top * size[1], right * size[0], bottom * size[1])
-        if _box_area(record["bbox_xyxy_norm"]) < 0.0004 or right - left < 0.03:  # a speck: its box only
-            boxes.append((box, tuple(int(value) for value in colour)))
+    large = (size[0] * SUPERSAMPLE, size[1] * SUPERSAMPLE)
+    tile = shrink(rgb, large).astype(np.float32)
+    shown = 0
+    for record in sorted((record for record in records if record["visible"]), key=_box_area):
+        if _box_area(record) < 0.0005:                          # a speck: too small to paint
             continue
         mask = decode_mask(base64.b64decode(record["mask_rle"]), record["mask_height"], record["mask_width"])
         if mask.shape != rgb.shape[:2]:
             raise ValueError(f"the mask is {mask.shape[1]} x {mask.shape[0]}, the frame {rgb.shape[1]} x {rgb.shape[0]}")
-        alpha = np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).resize(size, Image.BOX)).astype(np.float32) / 255
-        tile = tile * (1 - MASK_ALPHA * alpha[..., None]) + colour * (MASK_ALPHA * alpha[..., None])
-        boxes.append((box, tuple(int(value) for value in colour)))
-    if not boxes:
+        coverage = np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).resize(large, Image.BOX)).astype(np.float32) / 255
+        colour = np.array(TRACK_COLOURS[record["track_id"] % len(TRACK_COLOURS)], dtype=np.float32)
+        alpha = MASK_ALPHA * coverage[..., None]
+        tile = tile * (1 - alpha) + colour * alpha
+        shown += 1
+    if shown == 0:
         raise ValueError("no instance is visible in the frame")
-    image = Image.fromarray(tile.round().astype(np.uint8))
-    for box, colour in boxes:
-        ImageDraw.Draw(image).rectangle(box, outline=colour, width=1)
-    return np.asarray(image)
+    return shrink(tile.round().astype(np.uint8), size)
 
 
-def _box_area(box: Sequence[float]) -> float:
-    """Return the area of a normalised xyxy box."""
+def _box_area(record: dict[str, Any]) -> float:
+    """Return the area of a record's normalised xyxy box."""
+    box = record["bbox_xyxy_norm"]
     return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
 
 
 def ee_trace(rgb: np.ndarray, records: Sequence[dict[str, Any]], trace: Sequence[dict[str, Any]], size: tuple[int, int]) -> np.ndarray:
-    """Return a frame's end-effector trace as a tile: the path of each end effector around the frame, and where it is.
+    """Return a frame's end-effector trace as a tile: the path of each end effector around the frame
+    as a curve that shades from its oldest to its newest point, and where it is now.
 
     Args:
         rgb: The frame.
         records: The frame's end-effector records: ``side``, ``centroid`` and ``in_frame``.
-        trace: The same records of the frames around it, in order, with their ``side``.
+        trace: The same records of the frames before it, in order.
         size: The tile size in pixels, as (width, height).
 
     Returns:
@@ -232,37 +254,42 @@ def ee_trace(rgb: np.ndarray, records: Sequence[dict[str, Any]], trace: Sequence
         ValueError: If no end effector is in the frame.
     """
     height, width = rgb.shape[:2]
-
-    def placed(centroid: Sequence[float]) -> tuple[float, float]:
-        return centroid[0] / width * size[0], centroid[1] / height * size[1]
-
-    image = Image.fromarray(shrink(rgb, size))
+    scale = SUPERSAMPLE
+    image = Image.fromarray(shrink(rgb, (size[0] * scale, size[1] * scale)))
     draw = ImageDraw.Draw(image, "RGBA")
-    for side, colour in EE_COLOURS.items():
-        points: list[tuple[float, float]] = []
-        for record in [record for record in trace if record["side"] == side] + [record for record in records if record["side"] == side]:
-            if not record["in_frame"]:
-                if len(points) > 1:
-                    draw.line(points, fill=colour + (190,), width=1)
-                points = []
-                continue
-            points.append(placed(record["centroid"]))
-        if len(points) > 1:
-            draw.line(points, fill=colour + (190,), width=1)
-    radius = max(2.0, round(size[0] * 0.03))
+    line = max(3, round(size[0] * scale * 0.055))
     shown = 0
-    for record in records:
-        if record["in_frame"]:
-            x, y = placed(record["centroid"])
-            draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=MARKER_FILL, outline=EE_COLOURS.get(record["side"], (255, 255, 255)) + (255,))
-            shown += 1
+    for side, (oldest, newest) in TRACE_COLOURS.items():
+        now = [record for record in records if record["side"] == side]
+        runs: list[list[dict[str, Any]]] = [[]]
+        for record in [record for record in trace if record["side"] == side] + now:
+            if record["in_frame"]:
+                runs[-1].append(record)
+            elif len(runs[-1]) > 1:
+                runs.append([])
+        for run in runs:
+            if len(run) < 2:
+                continue
+            points = [(record["centroid"][0] / width * size[0] * scale, record["centroid"][1] / height * size[1] * scale) for record in run]
+            draw.line(points, fill=(20, 24, 36, 230), width=line + 2, joint="curve")       # a dark rim keeps the curve apart from the frame
+            for index in range(len(points) - 1):
+                share = index / max(1, len(points) - 2)
+                colour = tuple(round(a + (b - a) * share) for a, b in zip(oldest, newest))
+                draw.line(points[index:index + 2], fill=colour + (255,), width=line)
+        for record in now:
+            if record["in_frame"]:
+                x, y = record["centroid"][0] / width * size[0] * scale, record["centroid"][1] / height * size[1] * scale
+                radius = size[0] * scale * 0.065
+                draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=newest + (255,))
+                draw.ellipse((x - radius * 0.55, y - radius * 0.55, x + radius * 0.55, y + radius * 0.55), fill=MARKER_COLOUR + (255,))
+                shown += 1
     if shown == 0:
         raise ValueError("no end effector is in the frame")
-    return np.asarray(image)
+    return np.asarray(image.resize(size, Image.LANCZOS))
 
 
 def hsv_to_rgb(hue: np.ndarray, saturation: float, value: float) -> np.ndarray:
-    """Return colours from hues in [0, 1) at one saturation and value, as float RGB in [0, 1]."""
+    """Return colors from hues in [0, 1) at one saturation and value, as float RGB in [0, 1]."""
     sector = np.floor(hue * 6).astype(np.int64) % 6
     fraction = hue * 6 - np.floor(hue * 6)
     low = value * (1 - saturation)
@@ -274,14 +301,40 @@ def hsv_to_rgb(hue: np.ndarray, saturation: float, value: float) -> np.ndarray:
     return np.stack([red, green, blue], axis=-1)
 
 
-def token_grid(tokens: Sequence[int], grid: Sequence[int], codebook: int, size: tuple[int, int]) -> np.ndarray:
-    """Return a frame's token codes as a tile: one square per patch of the padded rows.
+def dominant(codes: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Return the codes with each patch taking the most common code among its neighbours and itself.
+
+    A region that mostly holds one code (an object) grows to its edges that way, and the colour
+    field shows it as one patch of colour instead of a speckled one.
+
+    Args:
+        codes: The grid of codes.
+        valid: Which of them are codes rather than padding.
+
+    Returns:
+        The grid of the locally most common codes.
+    """
+    grown = codes.copy()
+    for line in range(codes.shape[0]):
+        for column in range(codes.shape[1]):
+            window = valid[max(0, line - 1):line + 2, max(0, column - 1):column + 2]
+            picks = codes[max(0, line - 1):line + 2, max(0, column - 1):column + 2][window]
+            if len(picks):
+                values, counts = np.unique(picks, return_counts=True)
+                grown[line, column] = values[np.argmax(counts)]
+    return grown
+
+
+def token_grid(tokens: Sequence[int], grid: Sequence[int], codebook: int, size: tuple[int, int], dots: bool = False) -> np.ndarray:
+    """Return a frame's token codes as a tile: a smooth colour field with one colour per patch.
 
     Args:
         tokens: The codes, row by row.
         grid: The grid's height and width, padding included.
         codebook: The number of codes the tokenizer has; codes at or above it are padding.
         size: The tile size in pixels, as (width, height).
+        dots: Whether to show each patch as a soft bright dot on a darker field (CLIP, whose
+            patches are few).
 
     Returns:
         The tile.
@@ -297,173 +350,37 @@ def token_grid(tokens: Sequence[int], grid: Sequence[int], codebook: int, size: 
     if len(rows) == 0:
         raise ValueError("the grid holds no code")
     codes = codes[rows[0]:rows[-1] + 1]
+    valid = codes < codebook
+    codes = dominant(codes, valid)
     hue = (codes * GOLDEN_RATIO) % 1.0
-    colours = np.round(hsv_to_rgb(hue, CODE_SATURATION, CODE_VALUE) * 255).astype(np.uint8)
-    colours[codes >= codebook] = PADDING_COLOUR
-    scale = math.ceil(size[1] / codes.shape[0])
-    squares = np.repeat(np.repeat(colours, scale, axis=0), scale, axis=1)
-    return shrink(squares, size)
+    colours = hsv_to_rgb(hue, CODE_SATURATION, CODE_VALUE)
+    if not valid.all():                                        # padding inside the rows: the colour around it
+        colours[~valid] = colours[valid].mean(axis=0)
+    unit = 16                                                  # pixels per patch while the field is built
+    large = (size[0] * SUPERSAMPLE, size[1] * SUPERSAMPLE)
+    field = Image.fromarray(np.round(colours * 255).astype(np.uint8))
+    field = field.resize((codes.shape[1] * unit, codes.shape[0] * unit), Image.BICUBIC)
+    if not dots:
+        field = field.filter(ImageFilter.GaussianBlur(FIELD_BLUR * unit)).resize(large, Image.LANCZOS)
+        return np.asarray(field.resize(size, Image.LANCZOS))
+    field = field.filter(ImageFilter.GaussianBlur(DOT_FIELD_BLUR * unit)).resize(large, Image.LANCZOS)
+    base = np.asarray(field).astype(np.float32) * DOT_FIELD_SHADE
+    # one soft dot per patch: where a dot is strongest, its colour shows
+    columns, lines = np.meshgrid((np.arange(large[0]) + 0.5) / large[0] * codes.shape[1],
+                                 (np.arange(large[1]) + 0.5) / large[1] * codes.shape[0])
+    glow = np.zeros(base.shape[:2], dtype=np.float32)
+    tint = np.zeros(base.shape, dtype=np.float32)
+    for line in range(codes.shape[0]):
+        for column in range(codes.shape[1]):
+            weight = np.exp(-((columns - column - 0.5) ** 2 + (lines - line - 0.5) ** 2) / (2 * DOT_SIGMA ** 2))
+            stronger = weight > glow
+            glow = np.maximum(glow, weight)
+            tint[stronger] = colours[line, column] * 255
+    dots_rgb = tint + (255 - tint) * 0.35                      # lighter than pure, so that the dots stand out
+    image = base * (1 - glow[..., None]) + dots_rgb * glow[..., None]
+    return np.asarray(Image.fromarray(image.round().astype(np.uint8)).resize(size, Image.LANCZOS))
 
 
 def rgb(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """Return a source RGB frame as a tile."""
     return shrink(frame, size)
-
-
-def blend(first: Sequence[int], second: Sequence[int], amount: float) -> tuple[int, ...]:
-    """Mix two colours; `amount` 0 gives the first, 1 the second."""
-    return tuple(round(a + (b - a) * amount) for a, b in zip(first, second))
-
-
-def subtask(intervals: Sequence[dict[str, Any]], total: int, frame: int, size: tuple[int, int]) -> np.ndarray:
-    """Draw a subtask record as a tile: the episode's intervals with the play head at `frame`.
-
-    Args:
-        intervals: The episode's intervals, each with ``start_frame`` and ``end_frame``.
-        total: The episode's frame count.
-        frame: Where to put the play head.
-        size: The tile size in pixels.
-
-    Returns:
-        The tile, drawn at four times its size and reduced.
-
-    Raises:
-        ValueError: If the episode has no interval.
-    """
-    if not intervals:
-        raise ValueError("the episode has no subtask interval")
-    width, height = size[0] * 4, size[1] * 4
-    image = Image.new("RGB", (width, height), (16, 22, 32))
-    draw = ImageDraw.Draw(image)
-    left, right = round(width * 0.08), round(width * 0.92)
-    top, bottom = round(height * 0.37), round(height * 0.64)
-
-    def at(source_frame: float) -> float:
-        return left + (right - left) * source_frame / total
-
-    for index, interval in enumerate(intervals):
-        colour = TIMELINE_COLOURS[index % len(TIMELINE_COLOURS)]
-        active = interval["start_frame"] <= frame < interval["end_frame"] or (frame == total and index == len(intervals) - 1)
-        draw.rectangle((round(at(interval["start_frame"])), top, round(at(interval["end_frame"])) - 1, bottom),
-                       fill=colour if active else blend((16, 22, 32), colour, 0.62))
-        if active:
-            draw.rectangle((round(at(interval["start_frame"])), top, round(at(interval["end_frame"])) - 1, bottom), outline=(255, 255, 255), width=2)
-    ruler = round(height * 0.78)
-    draw.line((left, ruler, right, ruler), fill=PLOT_INK, width=2)
-    for tick in range(0, total + 1, 100):
-        draw.line((round(at(tick)), ruler - 8, round(at(tick)), ruler + 8), fill=PLOT_INK, width=2)
-    head = round(at(frame))
-    draw.line((head, round(height * 0.28), head, round(height * 0.88)), fill=(255, 255, 255), width=4)
-    return np.asarray(image.resize(size, Image.LANCZOS))
-
-
-def diverging(value: float) -> tuple[int, ...]:
-    """Map a number in [-1, 1] to blue (negative), near-white (zero) or red (positive)."""
-    return NEUTRAL if value == 0 else blend(NEUTRAL, POSITIVE if value > 0 else NEGATIVE, min(1.0, abs(value)))
-
-
-def transform_rows(values: Sequence[float]) -> list[list[float]]:
-    """Return a 4 x 4 transform, row by row, after checking its homogeneous last row.
-
-    Raises:
-        ValueError: If `values` does not hold 16 numbers or its last row is not 0 0 0 1.
-    """
-    if len(values) != 16:
-        raise ValueError(f"a 4 x 4 transform has 16 entries, got {len(values)}")
-    rows = [list(values[start:start + 4]) for start in range(0, 16, 4)]
-    if any(abs(value - unit) > 1e-3 for value, unit in zip(rows[3], (0, 0, 0, 1))):
-        raise ValueError(f"the last row of a transform is 0 0 0 1, got {rows[3]}")
-    return rows
-
-
-def pose_matrix(values: Sequence[float], size: tuple[int, int]) -> np.ndarray:
-    """Draw a camera-to-reference transform as a tile: one coloured cell per entry of its 3 x 4 data
-    block (the rotation and the translation), red for positive, blue for negative.
-
-    The rotation is in [-1, 1] by construction; the translation is scaled by its largest
-    magnitude so that it uses the same colours. The homogeneous last row is not data and is
-    left out.
-
-    Args:
-        values: The matrix, row by row.
-        size: The tile size in pixels.
-
-    Returns:
-        The tile.
-
-    Raises:
-        ValueError: If `values` does not hold 16 numbers.
-    """
-    rows = transform_rows(values)
-    reach = max(abs(rows[row][3]) for row in range(3)) or 1.0
-    width, height = size[0] * 4, size[1] * 4
-    image = Image.new("RGB", (width, height), (16, 22, 32))
-    cell_w, cell_h = round(width * 0.19), round(height * 0.2)
-    left, top = (width - 4 * cell_w) // 2, (height - 3 * cell_h) // 2
-    for row in range(3):
-        for column in range(4):
-            shown = rows[row][column] / reach if column == 3 else rows[row][column]
-            x, y = left + column * cell_w, top + row * cell_h
-            image.paste(Image.new("RGB", (cell_w - 4, cell_h - 4), diverging(shown)), (x + 2, y + 2))
-    return np.asarray(image.resize(size, Image.LANCZOS))
-
-
-def pose_frame(values: Sequence[float], size: tuple[int, int]) -> np.ndarray:
-    """Draw a camera-to-reference transform as a tile: the camera, as a frustum that reaches the
-    ground, placed and aimed by the transform inside the reference frame.
-
-    Args:
-        values: The matrix, row by row (rotation in the top left 3 x 3, translation in the
-            right column).
-        size: The tile size in pixels.
-
-    Returns:
-        The tile.
-
-    Raises:
-        ValueError: If `values` is not a 4 x 4 transform.
-    """
-    rows = transform_rows(values)
-    axes = [(rows[0][column], rows[1][column], rows[2][column]) for column in range(3)]   # the camera's axes, in reference coordinates
-    origin = [rows[row][3] for row in range(3)]                                           # where the camera sits
-    width, height = size[0] * 4, size[1] * 4
-    image = Image.new("RGB", (width, height), (16, 22, 32))
-    draw = ImageDraw.Draw(image)
-    yaw, tilt = math.radians(28), math.radians(58)
-    unit = width / 3.6                                                   # pixels per metre
-    yaw_cos, yaw_sin, tilt_cos, tilt_sin = math.cos(yaw), math.sin(yaw), math.cos(tilt), math.sin(tilt)
-
-    def project(point: Sequence[float]) -> tuple[float, float]:
-        """Project a reference point (x, y on the ground, z up) onto the tile."""
-        x, y, z = point
-        across = x * yaw_cos - y * yaw_sin
-        away = x * yaw_sin + y * yaw_cos
-        return width * 0.5 + across * unit, height * 0.78 - (z * tilt_cos - away * tilt_sin) * unit
-
-    def line(points: Sequence[Sequence[float]], colour: tuple[int, ...], thickness: int = 2) -> None:
-        draw.line([project(point) for point in points], fill=colour, width=thickness, joint="curve")
-
-    for step in (-1.0, -0.5, 0.0, 0.5, 1.0):                             # the reference frame's ground grid
-        line(((step, -1, 0), (step, 1, 0)), PLOT_INK)
-        line(((-1, step, 0), (1, step, 0)), PLOT_INK)
-    for axis, colour in zip(((1, 0, 0), (0, 1, 0), (0, 0, 1)), AXIS_COLOURS):
-        line(((0, 0, 0), axis), blend((16, 22, 32), colour, 0.55), 3)
-
-    def placed(point: Sequence[float]) -> list[float]:
-        """Map a camera-space point (x, y, z forward) to reference coordinates."""
-        return [origin[index] + sum(point[column] * axes[column][index] for column in range(3)) for index in range(3)]
-
-    if abs(axes[2][2]) > 1e-6:                                           # the frustum reaches the ground plane
-        reach = origin[2] / -axes[2][2]
-        corners = [placed((0.3 * across, 0.24 * up, reach)) for across, up in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-        line(corners + corners[:1], (236, 128, 107), 2)
-        for corner in corners:
-            line((origin, corner), (236, 128, 107), 2)
-    for axis, colour in zip(axes, AXIS_COLOURS):                         # the camera's own axes, where it sits
-        tip = placed(tuple(0.42 * value for value in axis))
-        line((origin, tip), colour, 5)
-        end = project(tip)
-        draw.ellipse((end[0] - 7, end[1] - 7, end[0] + 7, end[1] + 7), fill=colour)
-    end = project(origin)
-    draw.ellipse((end[0] - 6, end[1] - 6, end[0] + 6, end[1] + 6), fill=(236, 243, 253))
-    return np.asarray(image.resize(size, Image.LANCZOS))

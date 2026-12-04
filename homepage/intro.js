@@ -1,14 +1,19 @@
 /* FACET homepage — opening splash.
    A wall of tiles flows like a sheet of glass. Every tile is one annotation product of a
    released robot episode (depth, surface normals, edges, optical flow, instance tracks,
-   DINOv2 and CLIP codes, end-effector traces, subtasks, camera pose) or its source RGB;
-   tools/make_intro_tiles.py builds the atlas and assets/intro/tiles.json says which cell
-   shows what.
+   DINOv2 and CLIP codes, the end-effector trace) or its source RGB, and no two of them show
+   the same picture: tools/make_intro_tiles.py builds the atlas with one cell for every tile
+   of the wall, as large as that tile is on screen, and assets/intro/tiles.json says which
+   cell shows what.
 
-   WebGL draws the whole wall in one call every frame, into a fixed 1280 x 720 buffer that
-   the canvas stretches to the display (object-fit: cover):
+   WebGL draws the whole wall in one call every frame, into a buffer of 1280 x 720 px (1920 x
+   1080 where the display is wide enough to tell) that the canvas stretches to the display
+   (object-fit: cover):
      * the wall lies on the floor and recedes toward a vanishing point, so tiles near the
-       bottom are large and tiles at the top are small,
+       bottom are large and tiles at the top are small; it is the part of a wider grid that
+       can come into view, since every tile carries a picture of its own,
+     * a picture has about as many pixels as its tile has on the screen the wall is drawn for,
+     so that the tiles near the camera, 250 px wide, are as sharp as the far ones,
      * the wall rides slow sine waves; every tile is lifted and tilted by the wave under its
        centre, which is what makes the surface read as flowing glass,
      * every tile is tinted like glass and lit from the slope it lies on, carries a lit bevel
@@ -37,16 +42,33 @@
   try { seen = sessionStorage.getItem("facet-intro-seen") === "1"; } catch (e) { /* storage blocked: always play */ }
 
   /* ---------- parameters (kept in one place so the look can be tuned) ---------- */
-  /* the atlas and its layout: the numbers tools/make_intro_tiles.py writes */
-  var ATLAS = { src: "assets/intro/tiles.jpg", cols: 42, cells: 39, cellW: 96, cellH: 72, width: 4096, height: 2048, pad: .5 };
+  /* The atlas and its layout: the numbers tools/make_intro_tiles.py writes. The atlas is laid out
+     like the wall, a row of cells for a row of tiles, and a cell is as large as its tiles are on
+     screen when the wall is drawn at its largest (MAX_SCALE): `rows` says, for every row of the
+     grid, how many cells it has and how large they are, as "12:240x208"; 0 for a row the wall
+     does not have. */
+  var ATLAS = { src: "assets/intro/tiles.jpg?v=20261204-1138", width: 2880, height: 1388, rows: "12:16x8 12:240x208 14:192x144 14:176x112 16:160x96 16:144x80 18:128x64 20:128x56 20:112x48 22:112x44 22:96x40 24:96x36 26:80x28 26:80x28 28:80x24 28:80x24 30:64x20 30:64x20 32:64x20 34:56x16 34:56x16 36:52x16 36:52x12 38:48x12 40:48x12 40:44x12 42:36x8 42:36x8 44:32x8 44:32x8 46:32x8 48:32x8 48:28x8 50:28x8 50:28x8 52:28x8 52:28x8 54:28x8 56:28x8 56:24x8 58:24x8 58:24x8 60:24x8 62:24x8 62:24x8 64:24x8 64:24x8 66:24x8 66:20x8 68:20x8" };
   /* the in-page copy of the atlas (tiles-preview.js): a data URL that brings its own layout.
      null when that file is missing, and then the wall waits for the atlas alone */
   var PREVIEW = window.FACET_INTRO_PREVIEW || null;
   /* `near` rows lie between the camera and y = 0. Without them the screen's bottom edge is
      bare whenever the wave lifts the nearest row. */
   var WALL = { cols: 72, rows: 50, near: 2, tileW: 0.5, tileH: 0.39 };
+  var LIFT = 1.1;                            // how far the wave can raise or lower a tile's corner, in world units
   var CAM = { dist: 1.2, height: 2.6, pitch: 0.62, focal: 700 };
-  var OUT_W = 1280, OUT_H = 720;            // the buffer the wall is drawn into, whatever the display is
+  /* The wall is drawn into a buffer of 1280 x 720 px at scale 1, and the canvas stretches it to
+     the display. A display 2000 px wide enlarges that 1.56 times, which shows; so where the
+     display is wide enough to tell, the buffer goes up to 1920 x 1080 (MAX_SCALE), and should
+     the wall then not keep up, it falls back to scale 1 (frame). */
+  var BASE_W = 1280, BASE_H = 720, MAX_SCALE = 1.5;
+  var SCALE = bufferScale();
+  var OUT_W = Math.round(BASE_W * SCALE), OUT_H = Math.round(BASE_H * SCALE), FOCAL = CAM.focal * SCALE;
+  function bufferScale() {
+    /* From the display's width in device pixels, in steps of a quarter. A portrait display (a
+       phone) shows a narrow strip of the buffer and keeps scale 1. */
+    var shown = Math.max(window.innerWidth || BASE_W, BASE_W) * (window.devicePixelRatio || 1);
+    return Math.max(1, Math.min(MAX_SCALE, Math.round(shown / BASE_W * 4) / 4));
+  }
   var PLAY_MS = 15000;                      // the wall flows this long, then the page opens by itself
   var TINT = [0.47, 0.67, 0.94];            // the glass tint, as rgb in 0..1
 
@@ -64,22 +86,79 @@
     SY = Math.cos(y * 0.42 - t * 0.38 + 1.7) * 0.45 * 0.42 + Math.cos((x + y) * 0.30 + t * 0.27 + 0.6) * 0.65 * 0.30 - fine * 1.1;
   }
   function smoothstep(a, b, x) { var u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); }
+  function powerOfTwo(n) { return n > 0 && (n & (n - 1)) === 0; }
 
   /* ---------- the tiles ---------- */
-  var TILES = WALL.cols * WALL.rows, FLOATS = 8;          // per vertex: x, y, u, v, light, width, edge x, edge y
-  var verts = new Float32Array(TILES * 4 * FLOATS);
-  var indices = new Uint16Array(TILES * 6);
-  var cellOf = new Uint16Array(TILES), tiltX = new Float32Array(TILES), tiltY = new Float32Array(TILES);
-  var CORNER_X = [0, 1, 1, 0], CORNER_Y = [1, 1, 0, 0];   // corners near-left, near-right, far-right, far-left
+  /* The grid is wider than the view, and the wall is only the part of it that can be seen: a tile
+     that no wave can bring into the buffer never exists (a display shows a part of the buffer,
+     never more), and every tile that does exist has a picture of its own. Which tiles those are
+     follows from the geometry alone and is worked out here once, row by row. */
+  function wallRows() {
+    /* For one row, the first and the last column that can come into view. A tile is at its
+       smallest on screen, and at its highest and its lowest, at an end of the range of lifts the
+       wave can give it, so the two ends are all that need looking at. */
+    var rows = [], count = 0;
+    for (var r = 0; r < WALL.rows; r++) {
+      var cy = (r - WALL.near) * WALL.tileH + WALL.tileH / 2;
+      var smallest = Infinity, top = Infinity, bottom = -Infinity, seen = false;
+      for (var end = -1; end <= 1; end += 2) {
+        var pz = end * LIFT - CAM.height;
+        for (var i = 0; i < 4; i += 3) {                     // the tile's two edges that lie in depth
+          var wy = cy + (CORNER_Y[i] - .5) * 0.92 * WALL.tileH + CAM.dist, forward = wy * COS_P - pz * SIN_P;
+          if (forward <= 0.2 || forward > 40) continue;     // as in buildWall: such a corner is never drawn
+          seen = true;
+          smallest = Math.min(smallest, FOCAL / forward);
+          var sy = OUT_H / 2 - (wy * SIN_P + pz * COS_P) * FOCAL / forward;
+          top = Math.min(top, sy);
+          bottom = Math.max(bottom, sy);
+        }
+      }
+      if (!seen || bottom < 0 || top > OUT_H) { rows.push(null); continue; }
+      var span = OUT_W / 2 / smallest / WALL.tileW + 0.46;  // how far from the centre, in columns, a tile can be seen
+      var middle = WALL.cols / 2 - 0.5;
+      var first = Math.max(0, Math.ceil(middle - span)), last = Math.min(WALL.cols - 1, Math.floor(middle + span));
+      rows.push({ first: first, last: last, k: count });
+      count += last - first + 1;
+    }
+    return { rows: rows, count: count };
+  }
+  var COS_P = Math.cos(CAM.pitch), SIN_P = Math.sin(CAM.pitch);
+  var CORNER_X = [0, 1, 1, 0], CORNER_Y = [1, 1, 0, 0];   // corners far-left, far-right, near-right, near-left
   var TRIANGLE = [0, 1, 2, 0, 2, 3];
   var PX = [0, 0, 0, 0], PY = [0, 0, 0, 0];               // scratch: one tile's projected corners
+  var WALL_ROWS = wallRows(), TILES = WALL_ROWS.count, FLOATS = 8;   // per vertex: x, y, u, v, light, width, edge x, edge y
+  /* ATLAS.rows read in: for every row of the grid, its cells' number, size and place in the atlas */
+  var ATLAS_ROWS = (function () {
+    var rows = [], y = 0;
+    ATLAS.rows.split(" ").forEach(function (item) {
+      var head = item.split(":"), size = (head[1] || "0x0").split("x");
+      rows.push({ count: +head[0], w: +size[0], h: +size[1], y: y });
+      y += +size[1];
+    });
+    return rows;
+  })();
+  (function checkAtlas() {
+    /* A cell is found by its tile's place in its row, so the atlas has to have the wall's rows */
+    for (var r = 0; r < WALL.rows; r++) {
+      var range = WALL_ROWS.rows[r], cell = ATLAS_ROWS[r];
+      if ((range ? range.last - range.first + 1 : 0) !== (cell ? cell.count : 0)) {
+        console.warn("FACET intro: the atlas was not built for this wall (row " + r + " differs); rebuild tools/make_intro_tiles.py.");
+        return;
+      }
+    }
+  })();
+  var verts = new Float32Array(TILES * 4 * FLOATS);
+  var indices = new Uint16Array(TILES * 6);
+  var tiltX = new Float32Array(TILES), tiltY = new Float32Array(TILES), drawnCell = new Uint32Array(TILES), drawnTile = new Uint32Array(TILES);
   (function layoutTiles() {
-    /* which atlas cell a tile shows, and a slight tilt of its own: both from a hash of its
-       place on the wall, so the pattern is the same in every frame and every session */
-    for (var r = 0, k = 0; r < WALL.rows; r++) {
-      for (var c = 0; c < WALL.cols; c++, k++) {
+    /* a slight tilt of every tile, fixed by its place on the wall, so the pattern is the same in
+       every frame and every session */
+    for (var r = 0; r < WALL.rows; r++) {
+      var range = WALL_ROWS.rows[r];
+      if (!range) continue;
+      for (var c = range.first; c <= range.last; c++) {
+        var k = range.k + c - range.first;
         var h = (c * 73856093 ^ r * 19349663 ^ c * r * 83492791) >>> 0;
-        cellOf[k] = h % ATLAS.cells;
         tiltX[k] = ((h & 1023) / 1023 - .5) * .07;
         tiltY[k] = (((h >>> 10) & 1023) / 1023 - .5) * .07;
         for (var i = 0; i < 6; i++) indices[k * 6 + i] = k * 4 + TRIANGLE[i];
@@ -87,19 +166,20 @@
     }
   })();
 
-  var COS_P = Math.cos(CAM.pitch), SIN_P = Math.sin(CAM.pitch);
   /* Projection is inlined in buildWall's hot loop. In words: camera space has y forward
      and z up; looking down by PITCH rotates the world UP about x, so
        forward = py*cos - pz*sin        up = py*sin + pz*cos
      and screen = camera-space * focal / forward. */
   var lastTiles = 0;
   function buildWall(t) {
-    var cols = WALL.cols, rows = WALL.rows, tw = WALL.tileW, th = WALL.tileH, half = cols / 2;
-    var a = current, f = verts, n = 0;
-    for (var r = rows - 1; r >= 0; r--) {                  // far rows first: the painter's order, no sort needed
+    var tw = WALL.tileW, th = WALL.tileH, half = WALL.cols / 2, margin = 40 * SCALE;
+    var f = verts, n = 0;
+    for (var r = WALL.rows - 1; r >= 0; r--) {                  // far rows first: the painter's order, no sort needed
+      var range = WALL_ROWS.rows[r];
+      if (!range) continue;
       var cy = (r - WALL.near) * th + th / 2;
-      for (var c = 0; c < cols; c++) {
-        var k = c + r * cols, cx = (c - half + 0.5) * tw;
+      for (var c = range.first; c <= range.last; c++) {
+        var k = range.k + c - range.first, cx = (c - half + 0.5) * tw;
         var lift = wave(cx, cy, t) * 0.55 - CAM.height;
         slope(cx, cy, t);
         var gx = SX * 0.55 + tiltX[k], gy = SY * 0.55 + tiltY[k];
@@ -109,14 +189,14 @@
           var wy = cy + dy + CAM.dist, pz = lift + gx * dx + gy * dy;
           var forward = wy * COS_P - pz * SIN_P;
           if (forward <= 0.2 || forward > 40) { inView = false; break; }
-          var scale = CAM.focal / forward, sx = OUT_W / 2 + (cx + dx) * scale, sy = OUT_H / 2 - (wy * SIN_P + pz * COS_P) * scale;
+          var scale = FOCAL / forward, sx = OUT_W / 2 + (cx + dx) * scale, sy = OUT_H / 2 - (wy * SIN_P + pz * COS_P) * scale;
           PX[i] = sx; PY[i] = sy; depth += forward;
           if (sx < minX) minX = sx;
           if (sx > maxX) maxX = sx;
           if (sy < minY) minY = sy;
           if (sy > maxY) maxY = sy;
         }
-        if (!inView || maxX < -40 || minX > OUT_W + 40 || maxY < -40 || minY > OUT_H + 40) continue;
+        if (!inView || maxX < -margin || minX > OUT_W + margin || maxY < -margin || minY > OUT_H + margin) continue;
 
         /* lighting from the slope at the tile centre, a slow band of light travelling
            across the wall, and the dark that comes with distance */
@@ -126,16 +206,16 @@
         var light = (0.60 + 0.30 * nz + dim * Math.sqrt(dim) + band * 0.28) * (0.22 + 0.78 * fog);
         var tileWidth = (Math.abs(PX[1] - PX[0]) + Math.abs(PX[2] - PX[3])) / 2;
 
-        var cell = cellOf[k], column = cell % a.cols, row = (cell - column) / a.cols;
-        var u0 = (column * a.cellW + a.pad) / a.width, u1 = ((column + 1) * a.cellW - a.pad) / a.width;
-        var v0 = (row * a.cellH + a.pad) / a.height, v1 = ((row + 1) * a.cellH - a.pad) / a.height;
+        var u0 = U0[k], u1 = U1[k], v0 = V0[k], v1 = V1[k];   // where the tile's picture is on the image (placeCells)
         for (i = 0; i < 4; i++) {
           var o = (n * 4 + i) * FLOATS;
           f[o] = PX[i]; f[o + 1] = PY[i];
           f[o + 2] = CORNER_X[i] ? u1 : u0;
-          f[o + 3] = CORNER_Y[i] ? v1 : v0;                // the near edge of a tile shows the bottom of its picture
-          f[o + 4] = light; f[o + 5] = tileWidth; f[o + 6] = CORNER_X[i]; f[o + 7] = CORNER_Y[i];
+          f[o + 3] = CORNER_Y[i] ? v0 : v1;                // the edge away from the camera shows the top of the picture, so that it stands upright for the viewer
+          f[o + 4] = light; f[o + 5] = tileWidth / SCALE; f[o + 6] = CORNER_X[i]; f[o + 7] = CORNER_Y[i];   // the width as at scale 1, which the shader's thresholds are in
         }
+        drawnCell[n] = k < CELLS ? k : k % CELLS;              // the cell shown (the preview's is the tile's number in its grid)
+        drawnTile[n] = k;
         n++;
       }
     }
@@ -144,7 +224,7 @@
   }
 
   /* ---------- WebGL: the wall in one call per frame ---------- */
-  var gl = null, uniform = {}, vertexBuffer = null, indexBuffer = null, texture = null;
+  var gl = null, isWebGL2 = false, uniform = {}, vertexBuffer = null, indexBuffer = null, texture = null;
   var VERTEX_SHADER = [
     "attribute vec2 a_pos;",
     "attribute vec2 a_uv;",
@@ -185,6 +265,7 @@
     var attributes = { antialias: true, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: "high-performance" };
     gl = canvas.getContext("webgl2", attributes) || canvas.getContext("webgl", attributes) || canvas.getContext("experimental-webgl", attributes);
     if (!gl) return false;
+    isWebGL2 = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
     var program = gl.createProgram();
     gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX_SHADER));
     gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
@@ -209,7 +290,6 @@
     });
     texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);   // mipmaps keep the small far tiles from shimmering
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -220,13 +300,32 @@
   function upload(image) {
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-    gl.generateMipmap(gl.TEXTURE_2D);
+    /* Mipmaps keep the small far tiles from shimmering, but WebGL 1 only allows them on
+       power-of-two sizes, and the atlas's size follows the number of tiles, so it is not one:
+       there it filters linearly. */
+    var mipmaps = isWebGL2 || (powerOfTwo(image.width) && powerOfTwo(image.height));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    if (mipmaps) gl.generateMipmap(gl.TEXTURE_2D);
   }
+  function setScale(scale) {
+    SCALE = scale;
+    OUT_W = Math.round(BASE_W * scale); OUT_H = Math.round(BASE_H * scale); FOCAL = CAM.focal * scale;
+    canvas.width = OUT_W; canvas.height = OUT_H;
+    gl.viewport(0, 0, OUT_W, OUT_H);
+    gl.uniform2f(uniform.u_out, OUT_W, OUT_H);
+  }
+  var lastNow = 0, framesSeen = 0, timeIn = 0;
   function frame(now) {
     if (!running) return;
     raf = requestAnimationFrame(frame);                    // asked for first, so a failing frame cannot stop the wall
     applyReady();
     if (!current) return;                                  // nothing photographic to draw yet
+    /* Frames 15 to 45 (the first ones pay for the shader and the uploads) that take 27 ms or more
+       on average mean the wall cannot keep up at this scale (a weak GPU, software rendering), and
+       from then on it is drawn at scale 1, which has 2.25 times fewer pixels. */
+    if (lastNow && framesSeen >= 15) timeIn += now - lastNow;
+    lastNow = now;
+    if (++framesSeen === 45 && SCALE > 1 && timeIn / 30 >= 27) setScale(1);
     var n = buildWall((now - t0) / 1000);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
@@ -239,20 +338,21 @@
   function drawStill() {
     var g = canvas.getContext("2d");
     if (!g) return;
-    var n = buildWall(0), f = verts, a = current;
+    var n = buildWall(0), f = verts, image = current;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = "rgb(11,15,20)";
     g.fillRect(0, 0, OUT_W, OUT_H);
     for (var i = 0; i < n; i++) {
-      var o = i * 4 * FLOATS, x0 = f[o], y0 = f[o + 1];                 // the near-left corner
-      var ux = (f[o + FLOATS] - x0) / a.cellW, uy = (f[o + FLOATS + 1] - y0) / a.cellW;              // along the near edge
-      var vx = -(f[o + 3 * FLOATS] - x0) / a.cellH, vy = -(f[o + 3 * FLOATS + 1] - y0) / a.cellH;    // from the far edge down to the near one
+      var k = drawnTile[i], o = i * 4 * FLOATS, x0 = f[o], y0 = f[o + 1];                 // the far-left corner
+      var sx = U0[k] * image.width, sy = V0[k] * image.height, sw = (U1[k] - U0[k]) * image.width, sh = (V1[k] - V0[k]) * image.height;
+      var ux = (f[o + FLOATS] - x0) / sw, uy = (f[o + FLOATS + 1] - y0) / sw;              // per pixel of the picture, along the edge away from the camera
+      var vx = (f[o + 3 * FLOATS] - x0) / sh, vy = (f[o + 3 * FLOATS + 1] - y0) / sh;    // per pixel of the picture, from that edge down to the near one
       g.setTransform(ux, uy, vx, vy, x0, y0);
-      g.drawImage(a.image, f[o + 2] * a.width, f[o + 3 * FLOATS + 3] * a.height, (f[o + FLOATS + 2] - f[o + 2]) * a.width, (f[o + 3] - f[o + 3 * FLOATS + 3]) * a.height, 0, 0, a.cellW, a.cellH);
+      g.drawImage(image, sx, sy, sw, sh, 0, 0, sw, sh);
       g.fillStyle = "rgba(120,170,240,0.16)";
-      g.fillRect(0, 0, a.cellW, a.cellH);
+      g.fillRect(0, 0, sw, sh);
       g.fillStyle = "rgba(0,0,0," + Math.max(0, 1 - Math.min(f[o + 4], 1)).toFixed(3) + ")";
-      g.fillRect(0, 0, a.cellW, a.cellH);
+      g.fillRect(0, 0, sw, sh);
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
     lastTiles = n;
@@ -265,24 +365,55 @@
      is decoded first is right; and nothing is applied before a frame needs it, so when both
      are decoded by then (a fast connection) the wall uploads the atlas alone. */
   var ready = [null, null, null], current = null, applied = 0;
+  /* For every tile, the corners of its picture in the image on the wall, in the image's own
+     coordinates (0 .. 1). The atlas gives a row of the wall a row of cells, each as large as its
+     tiles are on screen (ATLAS.rows); the preview's cells are all of a size, in a grid. */
+  var U0 = new Float32Array(TILES), V0 = new Float32Array(TILES), U1 = new Float32Array(TILES), V1 = new Float32Array(TILES), CELLS = TILES;
+  function placeCells(rank) {
+    var grid = rank !== 2, layout = grid ? PREVIEW : ATLAS, pad = grid ? .25 : .5;
+    CELLS = grid ? (layout.cells || Math.round(layout.cols * layout.height / layout.cellH)) : TILES;
+    for (var r = 0; r < WALL.rows; r++) {
+      var range = WALL_ROWS.rows[r];
+      if (!range) continue;
+      for (var c = range.first; c <= range.last; c++) {
+        var k = range.k + c - range.first, x, y, w, h;
+        if (grid) {                                       // the tile's number, in a grid of equal cells
+          var cell = k < CELLS ? k : k % CELLS, column = cell % layout.cols;
+          x = column * layout.cellW; y = (cell - column) / layout.cols * layout.cellH; w = layout.cellW; h = layout.cellH;
+        } else {                                          // the tile's place in its row
+          var row = ATLAS_ROWS[r];
+          x = (c - range.first) * row.w; y = row.y; w = row.w; h = row.h;
+        }
+        U0[k] = (x + pad) / layout.width; U1[k] = (x + w - pad) / layout.width;
+        V0[k] = (y + pad) / layout.height; V1[k] = (y + h - pad) / layout.height;
+      }
+    }
+  }
   function applyReady() {
     var rank = ready[2] ? 2 : ready[1] ? 1 : 0;
     if (rank <= applied) return;
-    var layout = rank === 2 ? ATLAS : PREVIEW;
     applied = rank;
-    current = { image: ready[rank], cols: layout.cols, cellW: layout.cellW, cellH: layout.cellH, width: layout.width, height: layout.height, pad: rank === 2 ? .5 : .25 };
-    if (gl) upload(current.image); else drawStill();
+    current = ready[rank];
+    placeCells(rank);
+    if (gl) upload(current); else drawStill();
   }
   function decoded(image, rank) { ready[rank] = image; if (!gl) applyReady(); }
   function decode(src, rank) {
     var img = new Image();
+    function failed() { console.warn("FACET intro: a tile image did not load (" + src.slice(0, 24) + "…)."); }
+    function loaded() {
+      /* An ImageBitmap goes onto the texture without a copy on the main thread: the atlas (1408 x
+         1080 px) cost the main thread 50 ms as an image element and 15 as a bitmap. The element's
+         own decode() ran off the main thread already; without ImageBitmap the element goes up itself. */
+      if (!window.createImageBitmap) { decoded(img, rank); return; }
+      createImageBitmap(img).then(function (bitmap) { decoded(bitmap, rank); }, function () { decoded(img, rank); });
+    }
     if (img.decode) {
-      /* decode() decodes off the main thread, so the wall does not stutter when an image arrives */
       img.src = src;
-      img.decode().then(function () { decoded(img, rank); }, function () { console.warn("FACET intro: a tile image did not load (" + src.slice(0, 24) + "…)."); });
+      img.decode().then(loaded, failed);
     } else {
-      img.onload = function () { decoded(img, rank); };
-      img.onerror = function () { console.warn("FACET intro: a tile image did not load (" + src.slice(0, 24) + "…)."); };
+      img.onload = loaded;
+      img.onerror = failed;
       img.src = src;
     }
   }
@@ -310,13 +441,17 @@
     if (gl) {
       raf = requestAnimationFrame(frame);
       canvas.addEventListener("webglcontextlost", function (event) { event.preventDefault(); held = performance.now() - t0; running = false; });
-      canvas.addEventListener("webglcontextrestored", function () { setupGL(); if (current) upload(current.image); t0 = performance.now() - held; running = true; raf = requestAnimationFrame(frame); });
+      canvas.addEventListener("webglcontextrestored", function () { setupGL(); if (current) upload(current); t0 = performance.now() - held; running = true; raf = requestAnimationFrame(frame); });
     }
     autoLeave = window.setTimeout(leave, PLAY_MS);
     if (PREVIEW) decode(PREVIEW.src, 1);
     decode(ATLAS.src, 2);
     window.__intro = function () {           // for checks: how the wall is being drawn and from what
-      return { renderer: gl ? "webgl" : "still", image: applied, frames: drawn, tiles: lastTiles, version: gl ? gl.getParameter(gl.VERSION) : null };
+      var shown = {}, repeated = 0;          // tiles on screen whose picture another tile on screen shows too
+      for (var i = 0; i < lastTiles; i++) { if (shown[drawnCell[i]]) repeated++; shown[drawnCell[i]] = 1; }
+      var rows = [];
+      for (var r = 0; r < WALL.rows; r++) rows.push(WALL_ROWS.rows[r] ? WALL_ROWS.rows[r].last - WALL_ROWS.rows[r].first + 1 : 0);
+      return { renderer: gl ? "webgl" : "still", image: applied, frames: drawn, tiles: lastTiles, wall: TILES, repeated: repeated, scale: SCALE, buffer: [canvas.width, canvas.height], rows: rows.join(","), version: gl ? gl.getParameter(gl.VERSION) : null };
     };
   }
   var left = false;

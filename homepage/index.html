@@ -20,21 +20,19 @@
       try { seen = sessionStorage.getItem("facet-intro-seen") === "1"; } catch (e) { /* storage blocked */ }
       if (seen || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
       var link = document.createElement("link");
-      link.rel = "preload"; link.as = "image"; link.href = "assets/intro/tiles.jpg"; link.fetchpriority = "high";
+      link.rel = "preload"; link.as = "image"; link.href = "assets/intro/tiles.jpg?v=20261204-1138"; link.fetchpriority = "high";
       document.head.appendChild(link);
     })();
   </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com"/>
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-  <!-- The web fonts are requested without blocking the first paint: the page renders at once in
-       fallback fonts and swaps when they arrive, so a slow fonts.googleapis.com cannot hold the
-       opening splash back. -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400;1,9..40,500&amp;family=DM+Serif+Display&amp;family=DM+Serif+Text&amp;display=swap" media="print" onload="this.media='all'"/>
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400;1,9..40,500&amp;family=DM+Serif+Display&amp;family=DM+Serif+Text&amp;display=swap"/></noscript>
+  <!-- The web fonts (assets/fonts/) are requested without blocking the first paint: the page
+       renders at once in fallback fonts and swaps when they arrive, so loading them cannot hold
+       the opening splash back. -->
+  <link rel="stylesheet" href="assets/fonts/fonts.css" media="print" onload="this.media='all'"/>
+  <noscript><link rel="stylesheet" href="assets/fonts/fonts.css"/></noscript>
   <!-- KaTeX's stylesheet is needed only for the page's formulas, which are rendered after the
        splash; like the fonts it loads without blocking the first paint. -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.13.11/dist/katex.min.css" crossorigin="anonymous" media="print" onload="this.media='all'"/>
-  <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.13.11/dist/katex.min.css" crossorigin="anonymous"/></noscript>
+  <link rel="stylesheet" href="assets/vendor/katex-0.13.11/katex.min.css" media="print" onload="this.media='all'"/>
+  <noscript><link rel="stylesheet" href="assets/vendor/katex-0.13.11/katex.min.css"/></noscript>
   <link rel="stylesheet" href="style.css?v=20261204-0635"/>
 </head>
 <body>
@@ -52,12 +50,12 @@
 </div>
 <!-- The splash starts here, before the rest of the page is parsed, so it is the first thing
      painted; it depends on nothing else on the page. tiles-preview.js carries a soft copy of
-     the wall's tiles as a data URL (about 60 KB): every tile is an annotation product of a
+     the wall's tiles as a data URL (about 95 KB): every tile is an annotation product of a
      released robot episode, or its source RGB. intro.js decodes it before it draws, so the wall
      is photographic from its first frame, and swaps in assets/intro/tiles.jpg when it arrives.
      While the splash plays, the page's heavy scripts wait (see the end of the body). -->
-<script src="assets/intro/tiles-preview.js?v=20261204-0631"></script>
-<script src="intro.js?v=20261204-0631"></script>
+<script src="assets/intro/tiles-preview.js?v=20261204-1138"></script>
+<script src="intro.js?v=20261204-1138"></script>
 <div class="layout">
   <nav class="navbar">
     <div class="container nav-links">
@@ -504,8 +502,8 @@
     }
     when(function () {
       load("assets/vendor/plotly-2.35.2.min.js", function () { load("charts.js?v=20261204-0631"); });
-      load("https://cdn.jsdelivr.net/npm/katex@0.13.11/dist/katex.min.js", function () {
-        load("https://cdn.jsdelivr.net/npm/katex@0.13.11/dist/contrib/auto-render.min.js", function () {
+      load("assets/vendor/katex-0.13.11/katex.min.js", function () {
+        load("assets/vendor/katex-0.13.11/auto-render.min.js", function () {
           renderMathInElement(document.body, {delimiters: [{left: '\\[', right: '\\]', display: true}, {left: '\\(', right: '\\)', display: false}]});
         });
       });

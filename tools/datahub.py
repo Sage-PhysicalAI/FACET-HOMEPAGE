@@ -159,16 +159,12 @@ def rclone_remote(name: str) -> dict[str, str]:
     result = subprocess.run(["rclone", "config", "dump"], capture_output=True, text=True, check=False)
     if result.returncode != 0:
         return {}
-    options: dict[str, str] = {}
-    current = ""
-    for line in result.stdout.splitlines():
-        line = line.strip()
-        if line.startswith("[") and line.endswith("]"):
-            current = line[1:-1]
-        elif current == name and "=" in line:
-            key, _, value = line.partition("=")
-            options[key.strip()] = value.strip().strip('"')
-    return options
+    try:
+        remotes = json.loads(result.stdout)
+    except ValueError:
+        return {}
+    remote = remotes.get(name)
+    return remote if isinstance(remote, dict) else {}
 
 
 def credentials() -> tuple[str, str, str]:
@@ -178,9 +174,10 @@ def credentials() -> tuple[str, str, str]:
         RuntimeError: If neither the environment nor rclone's configuration holds all three.
     """
     values = [os.environ.get(name) for name in ("AWS_ENDPOINT_URL", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")]
-    if not all(values):
+    if not all(values):                        # rclone spells the keys either way
         remote = rclone_remote(RCLONE_REMOTE)
-        values = [remote.get(name) for name in ("endpoint", "access_key_id", "secret_access_key")]
+        values = [remote.get("endpoint"), remote.get("access_key_id") or remote.get("access_key"),
+                  remote.get("secret_access_key") or remote.get("secret_key")]
     if not all(values):
         raise RuntimeError(
             "the datahub's credentials are not set: export AWS_ENDPOINT_URL, AWS_ACCESS_KEY_ID and "
@@ -476,6 +473,11 @@ class Datahub:
         """Return the rows of a small Parquet object with the named columns, as dictionaries."""
         return pq.read_table(RemoteFile(self, key), columns=columns).to_pylist()
 
+    def has_column(self, root: str, column: str) -> bool:
+        """Return whether a product's data shards hold a column (a task's release may lack a camera's)."""
+        files = self.data_files(root)
+        return bool(files) and column in self.parquet(files[0][1]).schema_arrow.names
+
     def data_files(self, root: str) -> list[tuple[int, str]]:
         """Return a product's Parquet shards under ``data/`` as (file number, key), by file number."""
         found = []
@@ -508,9 +510,27 @@ class Datahub:
             _replace(temporary, path)
         return value
 
-    def released_episodes(self, root: str) -> set[int]:
-        """Return the episodes a product's data shards hold rows for (the release is partial for some tasks)."""
-        return {int(episode) for _, key in self.data_files(root) for episode in np.unique(self._rows_of(key)[0])}
+    def released_episodes(self, dataset: Dataset, root: str, total: int) -> set[int] | None:
+        """Return the episodes a product's data shards hold rows for.
+
+        The release is still partial for some tasks. AgiBotWorld keeps one shard per episode, so
+        its shard numbers are the episodes; for the others, the shards in order are checked at
+        both ends, and read one by one only when they do not span every episode.
+
+        Args:
+            dataset: The dataset the product belongs to.
+            root: The product folder's prefix for one task.
+            total: How many episodes the task has.
+
+        Returns:
+            The episode numbers that have rows, or ``None`` if all of them do.
+        """
+        files = self.data_files(root)
+        if dataset.per_episode_files:
+            return {number for number, _ in files}
+        if files and self._rows_of(files[0][1])[0][0] == 0 and self._rows_of(files[-1][1])[0][-1] == total - 1:
+            return None
+        return {int(episode) for _, key in files for episode in np.unique(self._rows_of(key)[0])}
 
     def locate(self, dataset: Dataset, root: str, episode: int, frame: int) -> RowLocation | None:
         """Find the release row of one frame of one episode in a product's data shards.
@@ -524,20 +544,7 @@ class Datahub:
         Returns:
             Where the row lies, or ``None`` if the release has no such row.
         """
-        files = self.data_files(root)
-        if dataset.per_episode_files:
-            candidates = [key for number, key in files if number == episode]
-        else:
-            candidates = self._shard_for(files, episode)
-        for key in candidates:
-            episodes, frames, starts = self._rows_of(key)
-            rows = np.nonzero((episodes == episode) & (frames == frame))[0]
-            if len(rows) == 0:
-                continue
-            row = int(rows[0])
-            group = int(np.searchsorted(starts, row, side="right") - 1)
-            return RowLocation(key, group, row - int(starts[group]))
-        return None
+        return self._find(dataset, root, episode, lambda frames: frames == frame)
 
     def nearest(self, dataset: Dataset, root: str, episode: int, frame: int, reach: int) -> RowLocation | None:
         """Find the release row of the frame nearest to `frame` of an episode, for a product that
@@ -553,13 +560,24 @@ class Datahub:
         Returns:
             Where the nearest frame's row lies, or ``None`` if there is none.
         """
-        for distance in range(reach + 1):
-            for offset in ({0} if distance == 0 else {-distance, distance}):
-                location = self.locate(dataset, root, episode, frame + offset)
-                if location is not None:
-                    return location
-        return None
+        return self._find(dataset, root, episode, lambda frames: np.abs(frames - frame) <= reach)
 
+    def _find(self, dataset: Dataset, root: str, episode: int, matches) -> RowLocation | None:  # noqa: ANN001
+        """Find the first row of an episode whose frame number `matches`, in order of frame number."""
+        files = self.data_files(root)
+        if dataset.per_episode_files:
+            candidates = [key for number, key in files if number == episode]
+        else:
+            candidates = self._shard_for(files, episode)
+        for key in candidates:
+            episodes, frames, starts = self._rows_of(key)
+            rows = np.nonzero((episodes == episode) & matches(frames))[0]
+            if len(rows) == 0:
+                continue
+            row = int(rows[0])
+            group = int(np.searchsorted(starts, row, side="right") - 1)
+            return RowLocation(key, group, row - int(starts[group]))
+        return None
 
     def _shard_for(self, files: Sequence[tuple[int, str]], episode: int) -> list[str]:
         """Return the shards that may hold an episode, by binary search over shards in episode order."""
@@ -590,6 +608,8 @@ class Datahub:
             The row as a dictionary, or ``None`` if the offset is past the row group.
         """
         parquet = self.parquet(location.key)
+        if column not in parquet.schema_arrow.names:
+            raise LookupError(f"{location.key.rsplit('/', 1)[-1]} has no column {column}")
         names = leaf_paths(parquet, column, fields) if fields else [column]
         names += [name for name in extra if name in parquet.schema_arrow.names]
         table = parquet.read_row_group(location.row_group, columns=names)
@@ -616,6 +636,8 @@ class Datahub:
             The rows, in order, each as a dictionary.
         """
         parquet = self.parquet(location.key)
+        if column not in parquet.schema_arrow.names:
+            raise LookupError(f"{location.key.rsplit('/', 1)[-1]} has no column {column}")
         names = leaf_paths(parquet, column, fields) if fields else [column]
         names += [name for name in extra if name in parquet.schema_arrow.names]
         table = parquet.read_row_group(location.row_group, columns=names)
