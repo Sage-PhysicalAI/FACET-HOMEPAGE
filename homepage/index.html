@@ -14,11 +14,9 @@
     /* Ask for the opening splash's full tile atlas before the page's own images queue up. The
        splash itself needs no request: its first frames come from the preview shipped in
        tiles-preview.js, and this atlas sharpens them when it arrives. Skipped when the splash
-       will not play. */
+       is not shown. */
     (function () {
-      var seen = false;
-      try { seen = sessionStorage.getItem("facet-intro-seen") === "1"; } catch (e) { /* storage blocked */ }
-      if (seen || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       var link = document.createElement("link");
       link.rel = "preload"; link.as = "image"; link.href = "assets/intro/tiles.jpg?v=20261204-1138"; link.fetchpriority = "high";
       document.head.appendChild(link);
@@ -33,19 +31,24 @@
        splash; like the fonts it loads without blocking the first paint. -->
   <link rel="stylesheet" href="assets/vendor/katex-0.13.11/katex.min.css" media="print" onload="this.media='all'"/>
   <noscript><link rel="stylesheet" href="assets/vendor/katex-0.13.11/katex.min.css"/></noscript>
-  <link rel="stylesheet" href="style.css?v=20261204-0635"/>
+  <link rel="stylesheet" href="style.css?v=20261204-1515"/>
 </head>
 <body>
 <!-- Opening splash: a wall of tiles flowing like glass, each one an annotation product (or
-     the source RGB) of a released robot episode. Covers the page until it has played once
-     (then fades), or immediately on click / Esc / Enter. -->
+     the source RGB) of a released robot episode. It is the first scene of the page and stays
+     in it: the stage is sticky while the first part of the page scrolls, the scroll dissolves
+     the wall into the page, and scrolling back up brings the wall back. Enter FACET (or Enter /
+     Esc) scrolls into the page. -->
 <div class="intro" id="intro" aria-hidden="true">
-  <canvas class="intro-canvas"></canvas>
-  <div class="intro-veil"></div>
-  <div class="intro-copy">
-    <p class="intro-kicker">Open-Source Toolkit · Robot Data Manipulation</p>
-    <h1 class="intro-title">Which samples should a robot policy train on,<br><em>and what should it learn to see?</em></h1>
-    <button type="button" class="intro-enter">Enter FACET <span class="intro-enter-hint">click, or press Enter</span></button>
+  <div class="intro-sticky">
+    <canvas class="intro-canvas"></canvas>
+    <div class="intro-veil"></div>
+    <div class="intro-copy">
+      <p class="intro-kicker">Open-Source Toolkit · Robot Data Manipulation</p>
+      <h1 class="intro-title">Which samples should a robot policy train on,<br><em>and what should it learn to see?</em></h1>
+      <button type="button" class="intro-enter">Enter FACET <span class="intro-enter-hint">click, or press Enter</span></button>
+    </div>
+    <div class="intro-paper"></div>
   </div>
 </div>
 <!-- The splash starts here, before the rest of the page is parsed, so it is the first thing
@@ -53,9 +56,9 @@
      the wall's tiles as a data URL (about 95 KB): every tile is an annotation product of a
      released robot episode, or its source RGB. intro.js decodes it before it draws, so the wall
      is photographic from its first frame, and swaps in assets/intro/tiles.jpg when it arrives.
-     While the splash plays, the page's heavy scripts wait (see the end of the body). -->
+     While the splash is on screen, the page's heavy scripts wait (see the end of the body). -->
 <script src="assets/intro/tiles-preview.js?v=20261204-1138"></script>
-<script src="intro.js?v=20261204-1138"></script>
+<script src="intro.js?v=20261204-1515"></script>
 <div class="layout">
   <nav class="navbar">
     <div class="container nav-links">
@@ -488,9 +491,9 @@
 <script src="anim.js?v=20261204-0631"></script>
 <script>
   /* Plotly, the charts and KaTeX are megabytes of script to parse and then to render with. While
-     the opening splash plays they would take the main thread from its wall, so they start when it
-     is over (FACET_WHEN_HOME, defined by intro.js; without a splash, at once). charts.js runs once
-     Plotly is there, KaTeX's auto-render once KaTeX is. */
+     the opening splash is on screen they would take the main thread from its wall, so they start
+     when the visitor is on the way past it (FACET_WHEN_HOME, defined by intro.js; without a
+     splash, at once). charts.js runs once Plotly is there, KaTeX's auto-render once KaTeX is. */
   (function () {
     var when = window.FACET_WHEN_HOME || function (fn) { fn(); };
     function load(src, onload) {

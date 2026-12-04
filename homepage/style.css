@@ -218,19 +218,37 @@ code { font-family: var(--font-family-mono); font-size: .88em; background: var(-
 
 /* ---- opening splash: a wall of robot-episode tiles flowing like glass ---- */
 /* Hidden until intro.js switches it on, so the page is never blocked if the
-   script fails to load or the splash has already been seen. */
+   script fails to load or the visitor asks for reduced motion. */
 .intro { display: none }
 .intro.is-on { display: block }
+/* printed, the scene would be a blank first page */
+@media print { .intro.is-on { display: none } }
 
+/* The scene is the first part of the page, not a cover over it. Its track is 155 svh tall: for
+   the first 55 svh of scroll the stage stays on the screen while the scroll dissolves the wall
+   into the page; then the stage leaves with the end of its track, the page arriving under it.
+   Scrolled back up, the stage is there again (intro.js). */
 .intro {
-  position: fixed; inset: 0; z-index: 1000;
-  background: #0b0f14; color: #fff; overflow: hidden;
-  opacity: 1; transition: opacity 700ms ease;
+  position: relative; z-index: 1000;
+  height: 155vh; height: 155svh;
+  background: #0b0f14; color: #fff;
 }
-.intro.is-leaving { opacity: 0; pointer-events: none }
+.intro-sticky { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden }
+/* Once the page has covered the stage, there is nothing in it to show or to reach. */
+.intro.is-covered .intro-sticky { visibility: hidden; pointer-events: none }
+/* From 1520 px up the page's section rail is fixed against the left edge of the screen, so while
+   the scene is leaving it would stand in the part of the page that has arrived under the scene.
+   It fades in once the scene has left (intro.js sets is-intro-scene on the page's root). */
+@media (min-width: 1520px) {
+  .sidenav { transition: opacity 400ms ease }
+  .is-intro-scene .sidenav { opacity: 0; pointer-events: none }
+}
 /* The canvas is the wall's fixed 1280 x 720 buffer; the browser stretches it to the display
-   and crops the overflow, so the fill cost of the wall never depends on the screen. */
-.intro-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover }
+   and crops the overflow, so the fill cost of the wall never depends on the screen. The scroll
+   blurs it and scales it up (intro.js). */
+.intro-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; will-change: transform, filter }
+/* The page's own white, raised over the wall by the scroll until the wall is gone. */
+.intro-paper { position: absolute; inset: 0; z-index: 1; background: #fff; opacity: 0; pointer-events: none }
 
 /* Darken the wall toward the centre so the headline reads without a box. */
 .intro-veil {
@@ -256,6 +274,8 @@ code { font-family: var(--font-family-mono); font-size: .88em; background: var(-
 }
 .intro.is-on .intro-copy > * { opacity: 1; transform: translateY(0) }
 .intro-copy .intro-enter { pointer-events: auto }
+/* once the scroll has faded the copy, it must not take clicks */
+.intro.is-faded .intro-copy .intro-enter { pointer-events: none }
 .intro-kicker {
   margin: 0 0 18px; color: #9ec5f5; font-size: 13px; font-weight: 600;
   letter-spacing: .16em; text-transform: uppercase;

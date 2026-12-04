@@ -29,17 +29,22 @@
    are decoded by the first frame, only the atlas is ever uploaded.
 
    Without WebGL the wall is drawn once with Canvas 2D and holds still.
-   The splash plays once per session for 15 s and then fades; the Enter button (or Enter /
-   Esc on the keyboard) opens the page immediately. */
+
+   The splash is the first scene of the page, as the teaser scene of sagevla-a2 is, and is not
+   played once and discarded. Its stage is sticky over a track 155 svh tall. The scroll dissolves
+   the wall into the page: it blurs and grows a little, the page's white comes over it, and then
+   the stage leaves with the end of its track as the page arrives under it. Scrolled back up, the
+   wall is there again and flows on. The Enter button (or Enter / Esc on the keyboard) scrolls
+   into the page. The page's heavy parts start through FACET_WHEN_HOME below once the visitor is
+   on the way in, or after PLAY_MS. */
 (function () {
   var root = document.getElementById("intro");
   var btn = root && root.querySelector(".intro-enter");
   var canvas = root && root.querySelector(".intro-canvas");
-  if (!root || !btn || !canvas) return;
+  var paper = root && root.querySelector(".intro-paper"), copy = root && root.querySelector(".intro-copy");
+  if (!root || !btn || !canvas || !paper || !copy) return;
 
   var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var seen = false;
-  try { seen = sessionStorage.getItem("facet-intro-seen") === "1"; } catch (e) { /* storage blocked: always play */ }
 
   /* ---------- parameters (kept in one place so the look can be tuned) ---------- */
   /* The atlas and its layout: the numbers tools/make_intro_tiles.py writes. The atlas is laid out
@@ -69,7 +74,7 @@
     var shown = Math.max(window.innerWidth || BASE_W, BASE_W) * (window.devicePixelRatio || 1);
     return Math.max(1, Math.min(MAX_SCALE, Math.round(shown / BASE_W * 4) / 4));
   }
-  var PLAY_MS = 15000;                      // the wall flows this long, then the page opens by itself
+  var PLAY_MS = 15000;                      // this long the wall has the main thread to itself, should the visitor stay on it
   var TINT = [0.47, 0.67, 0.94];            // the glass tint, as rgb in 0..1
 
   /* ---------- the surface ---------- */
@@ -419,7 +424,7 @@
   }
 
   /* ---------- lifecycle ---------- */
-  var raf = null, running = false, t0 = 0, drawn = 0, autoLeave = null, held = 0;
+  var raf = null, running = false, t0 = 0, drawn = 0, idle = null, held = 0;
   function start() {
     canvas.width = OUT_W;
     canvas.height = OUT_H;
@@ -440,10 +445,10 @@
     running = true;
     if (gl) {
       raf = requestAnimationFrame(frame);
-      canvas.addEventListener("webglcontextlost", function (event) { event.preventDefault(); held = performance.now() - t0; running = false; });
-      canvas.addEventListener("webglcontextrestored", function () { setupGL(); if (current) upload(current); t0 = performance.now() - held; running = true; raf = requestAnimationFrame(frame); });
+      canvas.addEventListener("webglcontextlost", function (event) { event.preventDefault(); if (running) held = performance.now() - t0; running = false; });
+      canvas.addEventListener("webglcontextrestored", function () { setupGL(); if (current) upload(current); resume(); });
     }
-    autoLeave = window.setTimeout(leave, PLAY_MS);
+    idle = window.setTimeout(home, PLAY_MS);  // a visitor who stays on the wall must not keep the page from getting ready
     if (PREVIEW) decode(PREVIEW.src, 1);
     decode(ATLAS.src, 2);
     window.__intro = function () {           // for checks: how the wall is being drawn and from what
@@ -451,53 +456,100 @@
       for (var i = 0; i < lastTiles; i++) { if (shown[drawnCell[i]]) repeated++; shown[drawnCell[i]] = 1; }
       var rows = [];
       for (var r = 0; r < WALL.rows; r++) rows.push(WALL_ROWS.rows[r] ? WALL_ROWS.rows[r].last - WALL_ROWS.rows[r].first + 1 : 0);
-      return { renderer: gl ? "webgl" : "still", image: applied, frames: drawn, tiles: lastTiles, wall: TILES, repeated: repeated, scale: SCALE, buffer: [canvas.width, canvas.height], rows: rows.join(","), version: gl ? gl.getParameter(gl.VERSION) : null };
+      return { renderer: gl ? "webgl" : "still", image: applied, frames: drawn, tiles: lastTiles, wall: TILES, repeated: repeated, scale: SCALE, buffer: [canvas.width, canvas.height], rows: rows.join(","), version: gl ? gl.getParameter(gl.VERSION) : null, covered: covered, progress: +progress.toFixed(3), running: running };
     };
   }
-  var left = false;
-  function leave() {
-    if (left || !root.classList.contains("is-on")) return;
-    left = true;
-    if (autoLeave) { window.clearTimeout(autoLeave); autoLeave = null; }
-    stop();
-    home();                                 // the page may start its heavy work while the splash fades
-    try { sessionStorage.setItem("facet-intro-seen", "1"); } catch (e) { /* storage blocked */ }
-    root.classList.add("is-leaving");
-    root.setAttribute("aria-hidden", "true");
-    document.documentElement.style.overflow = "";
-    window.removeEventListener("keydown", onKey);
-    window.setTimeout(function () { root.classList.remove("is-on", "is-leaving"); root.style.display = "none"; }, 750);
-  }
+  /* The wall's clock stops with it, so that it flows on from the same moment when the scroll
+     brings it back. */
   function stop() {
+    if (running) held = performance.now() - t0;
     running = false;
     if (raf) { cancelAnimationFrame(raf); raf = null; }
   }
+  function resume() {
+    if (running || !gl || covered) return;
+    t0 = performance.now() - held;
+    lastNow = 0;                            // the first frame back is not to count the pause as a slow one
+    running = true;
+    raf = requestAnimationFrame(frame);
+  }
+  /* Into the page: the scroll glides to where the page begins. */
+  function enter() {
+    home();
+    window.scrollTo({ top: paperTop(), behavior: "smooth" });
+  }
   function onKey(e) {
-    /* Keyboard users get the same affordance as the button: Enter leaves.
-       Esc is kept as the universal "dismiss" key. */
-    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); leave(); }
+    /* Keyboard users get the same affordance as the button: Enter goes into the page, and Esc is
+       kept as the other key that does. Once the page has covered the wall, keys are the page's. */
+    if (covered || (e.key !== "Enter" && e.key !== "Escape")) return;
+    e.preventDefault();
+    enter();
   }
 
-  /* The page keeps its heavy work (charts, figures, formulas) off the main thread while the
-     splash plays: FACET_WHEN_HOME runs a function at once when the splash is not playing,
-     and otherwise as the splash leaves. */
-  var pending = [];
-  function home() { var list = pending; pending = []; for (var i = 0; i < list.length; i++) list[i](); }
+  /* The page keeps its heavy work (charts, figures, formulas) off the main thread while the wall
+     is on screen: FACET_WHEN_HOME runs a function at once when there is no splash, and otherwise
+     once the visitor is on the way into the page, or after PLAY_MS. */
+  var pending = [], homed = false;
+  function home() {
+    if (homed) return;
+    homed = true;
+    if (idle) { window.clearTimeout(idle); idle = null; }
+    var list = pending; pending = [];
+    for (var i = 0; i < list.length; i++) list[i]();
+  }
 
-  /* Entering is deliberate: only the Enter button (or Enter / Esc on the
-     keyboard) leaves the splash. Clicking elsewhere, scrolling or swiping does
-     not, so the wall is never dismissed by accident. */
-  btn.addEventListener("click", leave);
+  /* ---------- the scene: the scroll dissolves the wall into the page ---------- */
+  var covered = false, progress = 0, sceneQueued = false;
+  function paperTop() {
+    /* the page begins where the scene's track ends */
+    return root.offsetTop + root.offsetHeight;
+  }
+  function updateScene() {
+    sceneQueued = false;
+    var top = paperTop(), y = window.pageYOffset || 0;
+    if (top <= 0) return;                   // the scene is not laid out
+    progress = Math.min(1.2, Math.max(0, y / top));
+    var p = progress;
+    var blur = smoothstep(0.03, 0.50, p) * 14;             // the wall softens and grows a little while the page's white comes over it
+    var scale = 1 + smoothstep(0, 0.60, p) * 0.05;
+    var veil = smoothstep(0.05, 0.55, p);
+    var shown = 1 - smoothstep(0.02, 0.22, p);             // the headline and the button go first
+    canvas.style.transform = scale > 1.0005 ? "scale(" + scale.toFixed(4) + ")" : "";
+    canvas.style.filter = blur > 0.15 ? "blur(" + blur.toFixed(2) + "px)" : "";
+    paper.style.opacity = veil.toFixed(3);
+    copy.style.opacity = shown.toFixed(3);
+    root.classList.toggle("is-faded", shown < 0.999);     // faded, the copy must not take clicks
+    /* while the scene is on screen, the page's fixed section rail stays hidden (see style.css) */
+    document.documentElement.classList.toggle("is-intro-scene", p < 1);
+    if (p >= 0.3) home();                                  // the page is about to arrive: it may start its heavy work
+    var nowCovered = y >= top + 16;
+    if (nowCovered !== covered) {
+      covered = nowCovered;
+      root.classList.toggle("is-covered", covered);
+      if (covered) stop(); else resume();
+    }
+  }
+  function queueScene() {
+    if (sceneQueued) return;
+    sceneQueued = true;
+    requestAnimationFrame(updateScene);    // one update per frame at most, however fast the scroll events come
+  }
+  window.addEventListener("scroll", queueScene, { passive: true });
+  window.addEventListener("resize", queueScene, { passive: true });
+  window.addEventListener("load", queueScene);
+  document.addEventListener("DOMContentLoaded", queueScene);
+
+  btn.addEventListener("click", enter);
   window.addEventListener("keydown", onKey);
 
-  if (seen || reduceMotion) {
+  if (reduceMotion) {
     root.remove();
     window.FACET_WHEN_HOME = function (fn) { fn(); };
     return;
   }
   root.classList.add("is-on");
-  root.removeAttribute("aria-hidden");       // the markup hides it; while it is shown, its Enter button must be reachable
-  document.documentElement.style.overflow = "hidden";
+  root.removeAttribute("aria-hidden");       // the markup hides it; the scene is part of the page, and its Enter button must be reachable
   window.FACET_WHEN_HOME = function (fn) { pending.push(fn); };
   start();
+  queueScene();
 })();
