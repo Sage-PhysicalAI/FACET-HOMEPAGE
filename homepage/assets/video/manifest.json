@@ -1,0 +1,284 @@
+[
+  {
+    "file": "assets/video/abc130k.mp4",
+    "poster": "assets/video/abc130k.jpg",
+    "dataset": "ABC-130K",
+    "task": "clip_the_socks_to_the_hanger",
+    "instruction": "clip the socks to the hanger",
+    "episode_index": 0,
+    "camera": "top_camera",
+    "source_frame_start": 546,
+    "source_frame_end": 784,
+    "frame_step": 2,
+    "source_fps": 30.0,
+    "output_fps": 15.0,
+    "depth_display_range_m": [
+      0.393,
+      1.476
+    ],
+    "width": 976,
+    "height": 492,
+    "tiles": [
+      {
+        "key": "rgb",
+        "label": "RGB",
+        "x": 4,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "depth",
+        "label": "Depth",
+        "x": 328,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "normal",
+        "label": "Surface normal",
+        "x": 652,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "edge",
+        "label": "Edge",
+        "x": 4,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "optical_flow",
+        "label": "Optical flow",
+        "x": 328,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "instance_segmentation",
+        "label": "Instance",
+        "x": 652,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      }
+    ]
+  },
+  {
+    "file": "assets/video/agibot.mp4",
+    "poster": "assets/video/agibot.jpg",
+    "dataset": "AgiBotWorld",
+    "task": "task_357",
+    "instruction": "Wash dishes with dishwasher",
+    "episode_index": 0,
+    "camera": "head",
+    "source_frame_start": 3137,
+    "source_frame_end": 3295,
+    "frame_step": 2,
+    "source_fps": 30.0,
+    "output_fps": 15.0,
+    "depth_display_range_m": [
+      0.147,
+      0.91
+    ],
+    "flow_display_deadzone_px": 0.0,
+    "width": 976,
+    "height": 492,
+    "tiles": [
+      {
+        "key": "rgb",
+        "label": "RGB",
+        "x": 4,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "depth",
+        "label": "Depth",
+        "x": 328,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "normal",
+        "label": "Surface normal",
+        "x": 652,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "edge",
+        "label": "Edge",
+        "x": 4,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "optical_flow",
+        "label": "Optical flow",
+        "x": 328,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "instance_segmentation",
+        "label": "Instance",
+        "x": 652,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      }
+    ]
+  },
+  {
+    "file": "assets/video/robotwin.mp4",
+    "poster": "assets/video/robotwin.jpg",
+    "dataset": "RoboTwin",
+    "task": "stack_bowls_two",
+    "instruction": "Pick the glazed bowl with curved sides, then stack the dark inside bowl light blue outside on it.",
+    "episode_index": 0,
+    "camera": "cam_high",
+    "source_frame_start": 156,
+    "source_frame_end": 275,
+    "frame_step": 1,
+    "source_fps": 15.0,
+    "output_fps": 15.0,
+    "depth_display_range_m": [
+      0.537,
+      1.236
+    ],
+    "width": 976,
+    "height": 492,
+    "tiles": [
+      {
+        "key": "rgb",
+        "label": "RGB",
+        "x": 4,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "depth",
+        "label": "Depth",
+        "x": 328,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "normal",
+        "label": "Surface normal",
+        "x": 652,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "edge",
+        "label": "Edge",
+        "x": 4,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "optical_flow",
+        "label": "Optical flow",
+        "x": 328,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "instance_segmentation",
+        "label": "Instance",
+        "x": 652,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      }
+    ]
+  },
+  {
+    "file": "assets/video/abcsim.mp4",
+    "poster": "assets/video/abcsim.jpg",
+    "dataset": "ABC-Sim",
+    "task": "ball_tray_balancing",
+    "instruction": "find the can",
+    "episode_index": 15971,
+    "camera": "top",
+    "source_frame_start": 66,
+    "source_frame_end": 304,
+    "frame_step": 2,
+    "source_fps": 30.0,
+    "output_fps": 15.0,
+    "depth_display_range_m": [
+      0.525,
+      1.962
+    ],
+    "flow_display_deadzone_px": 0.6,
+    "width": 976,
+    "height": 492,
+    "tiles": [
+      {
+        "key": "rgb",
+        "label": "RGB",
+        "x": 4,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "depth",
+        "label": "Depth",
+        "x": 328,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "normal",
+        "label": "Surface normal",
+        "x": 652,
+        "y": 4,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "edge",
+        "label": "Edge",
+        "x": 4,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "optical_flow",
+        "label": "Optical flow",
+        "x": 328,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      },
+      {
+        "key": "instance_segmentation",
+        "label": "Instance",
+        "x": 652,
+        "y": 248,
+        "w": 320,
+        "h": 240
+      }
+    ]
+  }
+]

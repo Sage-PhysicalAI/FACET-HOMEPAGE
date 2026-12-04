@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- A cut blue gem, drawn after the classic flat-top brilliant silhouette:
+       a trapezoid crown, a table facet on top, a star facet, and a pavilion of
+       kites and triangles converging on the culet. Colours run from a pale icy
+       crown to a saturated sapphire culet, with two sparkles. -->
+  <defs>
+    <linearGradient id="crown" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bfe4ff"/>
+      <stop offset="1" stop-color="#6fb4f2"/>
+    </linearGradient>
+    <linearGradient id="girdle" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4a8fd8"/>
+      <stop offset="0.5" stop-color="#9fd0ff"/>
+      <stop offset="1" stop-color="#4a8fd8"/>
+    </linearGradient>
+    <linearGradient id="pav" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7dbcfa"/>
+      <stop offset="1" stop-color="#1c5fb8"/>
+    </linearGradient>
+    <linearGradient id="kite" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#cfeeff"/>
+      <stop offset="1" stop-color="#2f78d0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.6">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- silhouette, used as a soft outer glow -->
+  <path d="M128 92 L384 92 L472 212 L256 448 L40 212 Z" fill="#1c5fb8" opacity="0.18" transform="translate(0 6)"/>
+
+  <!-- crown: table + bezel facets -->
+  <path d="M128 92 L384 92 L472 212 L40 212 Z" fill="url(#crown)"/>
+  <path d="M176 92 L336 92 L384 92 L300 150 L212 150 Z" fill="#e9f7ff" opacity="0.9"/>
+  <path d="M40 212 L128 92 L176 92 L150 212 Z" fill="#8cc4f7"/>
+  <path d="M472 212 L384 92 L336 92 L362 212 Z" fill="#5fa3ea"/>
+  <path d="M150 212 L212 150 L256 212 Z" fill="#d7efff"/>
+  <path d="M362 212 L300 150 L256 212 Z" fill="#a9d7ff"/>
+  <path d="M212 150 L256 212 L300 150 L256 132 Z" fill="#f2fbff"/>
+
+  <!-- girdle band -->
+  <path d="M40 212 L472 212 L462 232 L50 232 Z" fill="url(#girdle)"/>
+
+  <!-- pavilion: kites and triangles meeting at the culet -->
+  <path d="M50 232 L462 232 L256 448 Z" fill="url(#pav)"/>
+  <path d="M50 232 L150 232 L256 448 Z" fill="#3f86dd"/>
+  <path d="M462 232 L362 232 L256 448 Z" fill="#2f74cc"/>
+  <path d="M150 232 L256 232 L256 448 Z" fill="url(#kite)" opacity="0.85"/>
+  <path d="M256 232 L362 232 L256 448 Z" fill="#5ea6f0" opacity="0.7"/>
+  <path d="M256 232 L300 448 L256 448 Z" fill="#bfe3ff" opacity="0.6"/>
+
+  <!-- facet edges -->
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.38" stroke-width="2" stroke-linejoin="round">
+    <path d="M128 92 L384 92 L472 212 L256 448 L40 212 Z"/>
+    <path d="M40 212 L472 212 M176 92 L150 212 L256 448 M336 92 L362 212 L256 448 M212 150 L256 212 L300 150 M256 232 L256 448"/>
+  </g>
+
+  <!-- sheen across the crown -->
+  <path d="M128 92 L384 92 L472 212 L40 212 Z" fill="url(#glow)"/>
+
+  <!-- sparkles -->
+  <g fill="#ffffff">
+    <path d="M124 150 L131 171 L152 178 L131 185 L124 206 L117 185 L96 178 L117 171 Z" opacity="0.95"/>
+    <path d="M392 136 L397 151 L412 156 L397 161 L392 176 L387 161 L372 156 L387 151 Z" opacity="0.9"/>
+    <path d="M392 232 L395 241 L404 244 L395 247 L392 256 L389 247 L380 244 L389 241 Z" opacity="0.8"/>
+    <circle cx="146" cy="250" r="4" opacity="0.7"/>
+    <circle cx="210" cy="296" r="5" opacity="0.55"/>
+    <circle cx="300" cy="290" r="4" opacity="0.5"/>
+  </g>
+</svg>

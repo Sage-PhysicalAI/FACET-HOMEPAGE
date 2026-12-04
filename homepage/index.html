@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>FACET · Filtering and Multimodal Annotation Tool for Robot Data</title>
+  <meta name="description" content="FACET is an open-source, composable toolkit for robot data preparation: DFP decides which samples a learner may use, DAP generates the multimodal supervision it needs, and both run independently on unchanged LeRobot v3 recordings so their outputs can be reused and combined into training views for different models."/>
+  <meta property="og:title" content="FACET: An Efficient Toolkit for Robotics dataset Filtering and Multimodal Annotation"/>
+  <meta property="og:description" content="Composable robot data preparation: ten filtering methods (DFP) and ten annotation types (DAP) as independent, configurable pipelines over unchanged recordings, with layered configuration, isolated model runtimes and storage-aware execution (16.8× filtering, up to 3.43× annotation speedup)."/>
+  <meta property="og:image" content="assets/hero.jpg"/>
+  <meta property="og:type" content="website"/>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml"/>
+  <script>
+    /* Ask for the opening splash's full tile atlas before the page's own images queue up. The
+       splash itself needs no request: its first frames come from the preview shipped in
+       tiles-preview.js, and this atlas sharpens them when it arrives. Skipped when the splash
+       will not play. */
+    (function () {
+      var seen = false;
+      try { seen = sessionStorage.getItem("facet-intro-seen") === "1"; } catch (e) { /* storage blocked */ }
+      if (seen || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+      var link = document.createElement("link");
+      link.rel = "preload"; link.as = "image"; link.href = "assets/intro/tiles.jpg"; link.fetchpriority = "high";
+      document.head.appendChild(link);
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <!-- The web fonts are requested without blocking the first paint: the page renders at once in
+       fallback fonts and swaps when they arrive, so a slow fonts.googleapis.com cannot hold the
+       opening splash back. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400;1,9..40,500&amp;family=DM+Serif+Display&amp;family=DM+Serif+Text&amp;display=swap" media="print" onload="this.media='all'"/>
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400;1,9..40,500&amp;family=DM+Serif+Display&amp;family=DM+Serif+Text&amp;display=swap"/></noscript>
+  <!-- KaTeX's stylesheet is needed only for the page's formulas, which are rendered after the
+       splash; like the fonts it loads without blocking the first paint. -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.13.11/dist/katex.min.css" crossorigin="anonymous" media="print" onload="this.media='all'"/>
+  <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.13.11/dist/katex.min.css" crossorigin="anonymous"/></noscript>
+  <link rel="stylesheet" href="style.css?v=20261204-0635"/>
+</head>
+<body>
+<!-- Opening splash: a wall of tiles flowing like glass, each one an annotation product (or
+     the source RGB) of a released robot episode. Covers the page until it has played once
+     (then fades), or immediately on click / Esc / Enter. -->
+<div class="intro" id="intro" aria-hidden="true">
+  <canvas class="intro-canvas"></canvas>
+  <div class="intro-veil"></div>
+  <div class="intro-copy">
+    <p class="intro-kicker">Open-Source Toolkit · Robot Data Manipulation</p>
+    <h1 class="intro-title">Which samples should a robot policy train on,<br><em>and what should it learn to see?</em></h1>
+    <button type="button" class="intro-enter">Enter FACET <span class="intro-enter-hint">click, or press Enter</span></button>
+  </div>
+</div>
+<!-- The splash starts here, before the rest of the page is parsed, so it is the first thing
+     painted; it depends on nothing else on the page. tiles-preview.js carries a soft copy of
+     the wall's tiles as a data URL (about 60 KB): every tile is an annotation product of a
+     released robot episode, or its source RGB. intro.js decodes it before it draws, so the wall
+     is photographic from its first frame, and swaps in assets/intro/tiles.jpg when it arrives.
+     While the splash plays, the page's heavy scripts wait (see the end of the body). -->
+<script src="assets/intro/tiles-preview.js?v=20261204-0631"></script>
+<script src="intro.js?v=20261204-0631"></script>
+<div class="layout">
+  <nav class="navbar">
+    <div class="container nav-links">
+      <a class="nav-name" href="./"><img class="nav-img" height="27" width="27" src="assets/favicon.svg" alt=""/>FACET</a>
+      <div class="nav-list">
+        <a href="https://www.overleaf.com/project/6ae951d1486fb979e168c010">Technical Report</a>
+        <a href="https://github.com/Sage-PhysicalAI/FACET">Code</a>
+        <a href="#release">Data</a>
+      </div>
+    </div>
+  </nav>
+
+  <main>
+    <div class="page-shell">
+      <nav class="sidenav" aria-label="Table of contents">
+        <div class="sidenav-title">Contents</div>
+        <div class="sidenav-rail">
+          <ul id="sidenav-list">
+            <li><a href="#overview">Overview</a></li>
+            <li><a href="#why">Design</a></li>
+            <li><a href="#model">Modeling</a></li>
+            <li><a href="#dfp">DFP · Filtering</a></li>
+            <li><a href="#dap">DAP · Annotation</a></li>
+            <li><a href="#execution">Execution</a></li>
+            <li><a href="#policy">Policy Study</a></li>
+            <li><a href="#start">Open Source</a></li>
+            <li><a href="#release">Data</a></li>
+            <li><a href="#next">Outlook</a></li>
+            <li><a href="#citation">Citation</a></li>
+          </ul>
+          <span class="marker" aria-hidden="true"><span class="gem"></span></span>
+        </div>
+      </nav>
+
+      <div class="container">
+        <header id="overview">
+          <p class="Post_kicker">Open-Source Toolkit · Robot Data Manipulation</p>
+          <h1 class="Post_title">FACET</h1>
+          <p class="Post_subtitle">An Efficient Toolkit for Robotics dataset Filtering and Multimodal Annotation</p>
+          <p class="Post_byline">Yu Liu<sup>*</sup>, Feng Jiang<sup>*</sup>, Zhengbang Zhu<sup>*</sup>, Yufei Xue, Yiming Sun, Yue Xin, Yang Tang, Zhe Cao, Zizun Li, Yingxian Xu, Tao Lu, Haoyu Guo, Weinan Zhang, Ming Zhou<sup>✉</sup><span class="note">Shanghai AI Laboratory</span><span class="note"><sup>*</sup> Equal contribution&ensp;·&ensp;<sup>✉</sup> Corresponding author</span></p>
+          <div class="Post_links">
+            <a class="Post_linkButton" href="https://www.overleaf.com/project/6ae951d1486fb979e168c010"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg>Technical Report</a>
+            <a class="Post_linkButton" href="https://github.com/Sage-PhysicalAI/FACET"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.9 10.9c.6.1.8-.2.8-.5v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.4-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.2 4.7 18.2 5 18.2 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.6.8.5A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg>Code</a>
+            <a class="Post_linkButton" href="#release"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11.5" r="9" fill="#FFD21E"/><ellipse cx="8.6" cy="9.4" rx="1.25" ry="1.5" fill="#32343D"/><ellipse cx="15.4" cy="9.4" rx="1.25" ry="1.5" fill="#32343D"/><path d="M7.6 12.6c.9 2.3 2.6 3.4 4.4 3.4s3.5-1.1 4.4-3.4z" fill="#32343D"/><path d="M9.4 14.6c.8.7 1.7 1.1 2.6 1.1s1.8-.4 2.6-1.1c-.8-.5-1.7-.7-2.6-.7s-1.8.2-2.6.7z" fill="#F4474B"/><path d="M2.6 15.2c1-.9 2.4-.6 3.2.4l1.6 2.2c.6.8.3 1.9-.6 2.3-1.6.7-3.4.2-4.4-1.2-.7-1-.7-2.8.2-3.7zM21.4 15.2c-1-.9-2.4-.6-3.2.4l-1.6 2.2c-.6.8-.3 1.9.6 2.3 1.6.7 3.4.2 4.4-1.2.7-1 .7-2.8-.2-3.7z" fill="#FF9D0B"/></svg>Data</a>
+          </div>
+        </header>
+
+        <div class="Post_content">
+          <figure class="cover">
+            <img src="assets/hero.jpg?v=20261203-0340" width="1920" height="960" alt="FACET overview: the FACET title surrounded by examples of its ten annotation types on real and simulated robot data, namely RGB source frames, depth, surface normals, edges, optical flow, instance tracks, DINOv2 and CLIP features, end-effector traces and subtask descriptions, with dashed boxes marking frames that filtering excluded"/>
+          </figure>
+
+          <p class="tldr"><strong>TL;DR</strong> Large, diverse robot datasets only become useful training data once two questions are answered for each learner: <em>which samples</em> should it train on, and <em>what supervision</em> does it need beyond raw RGB, states and actions? <strong>FACET</strong> is an open-source, composable toolkit that answers them with two independently configurable pipelines: <span class="tag dfp">DFP</span> filters with ten trajectory, video and cross-modal checks and records why each interval is excluded, and <span class="tag dap">DAP</span> generates ten annotation types spanning geometry, motion, visual features, objects, task structure and robot kinematics. Both run on the same unchanged LeRobot v3 recordings and keep their outputs at source coordinates, so filtering results and annotations can be updated, reused and combined into a training view for each model. Layered configuration and isolated runtimes make the toolkit easy to extend, and storage-aware execution makes it fast at scale.</p>
+<!-- 
+          <figure id="fig-gallery" class="gallery" hidden>
+            <div class="gallery-tabs" role="tablist" aria-label="Dataset"></div>
+            <div class="gallery-stage">
+              <video class="gallery-video" muted loop playsinline preload="metadata"></video>
+              <div class="gallery-labels" aria-hidden="true"></div>
+            </div>
+            <p class="gallery-meta"></p>
+            <figcaption><strong>Figure 1.</strong> Released DAP annotations decoded from the published files and played in lockstep with the source camera: depth, surface normals, edges, optical flow and instance tracks of one episode per dataset. All tiles refer to the same source frames, so modalities line up without re-synchronization.</figcaption>
+          </figure> -->
+
+          <p>Robot learning is moving from task-specific policies toward general-purpose models trained on demonstrations pooled across embodiments, tasks and environments. More data does not automatically mean more useful training signal: pooled data contains redundant, anomalous or inconsistent segments, and different learning objectives need explicit supervision for geometry, motion, semantics or task structure that raw observations and actions do not provide. One dataset usually serves several models with different quality requirements and supervision recipes, from dense geometry for world models to subtask labels for hierarchical policies. FACET supplies the infrastructure for both decisions. <strong>Filtering</strong> decides <em>which</em> samples a learner may use; <strong>annotation</strong> decides <em>what supervision</em> is available. </p>
+
+          <div class="highlights">
+            <div class="hl"><span class="v">2 × 1</span><span class="k">Two independent pipelines, filtering and annotation, sharing one configuration and execution design</span></div>
+            <div class="hl"><span class="v">10 + 10</span><span class="k">Filters and annotation products shipped on the same extension interfaces</span></div>
+            <div class="hl"><span class="v">16.8× / 3.43×</span><span class="k">Filtering speedup from two-level parallelism; annotation speedup from bounded overlap</span></div>
+            <div class="hl"><span class="v">6,733 h</span><span class="k">Real and simulated demonstrations filtered (721M frames) across four datasets</span></div>
+          </div>
+
+          <p><strong>Main ideas</strong></p>
+          <ol class="findings">
+            <li><a class="sec" href="#model"><strong>A composable framework for robot data preparation.</strong></a> Filtering and multimodal annotation are decoupled into independent pipelines over the same unchanged recordings, with every result kept at its source coordinates. Each model can apply its own selection rule and pick its own supervision; a stricter rule does not regenerate valid annotations, and a new modality does not re-run quality checks (<a href="#mx">Fig. 1</a>, <a href="#fig-index">Fig. 2</a>).</li>
+            <li><a class="sec" href="#dfp"><strong>Unified configuration and extensible modules.</strong></a> Dataset adaptation, method parameters and execution settings live in separate files, and isolated runtimes let annotation models with conflicting dependencies share one workflow. Ten filters and ten annotation types ship on this interface, and new ones plug in without touching orchestration.</li>
+            <li><a class="sec" href="#execution"><strong>Efficient processing at scale.</strong></a> Work is scheduled per physical file, bounded in flight, and resumed from validated outputs: 16.8× faster filtering on 6,400 episodes and up to 3.43× faster annotation with identical outputs (<a href="#fig-exec-perf">Fig. 7</a>).</li>
+            <li><a class="sec" href="#policy"><strong>A first look at downstream use.</strong></a> In an exploratory single-seed RoboTwin study, adding generated optical flow or depth as an auxiliary target changed closed-loop success by up to +2.52 pp, and all four dense geometry and motion targets stayed positive in both settings; whether this holds beyond this setup remains to be tested (<a href="#fig-policy">Fig. 8</a>).</li>
+          </ol>
+
+          <figure class="anim" id="mx">
+            <div class="anim-stage"></div>
+            <div class="anim-bar">
+              <button type="button" class="anim-step"><span class="n">1</span>Filter</button>
+              <button type="button" class="anim-step"><span class="n">2</span>Annotate</button>
+              <button type="button" class="anim-step"><span class="n">3</span>Compose</button>
+              <button type="button" class="icon-btn anim-play" aria-label="Pause"></button>
+            </div>
+            <div class="anim-cap">
+              <p><strong>1. Filter (DFP).</strong> Evaluates proprioceptive states and actions on ABC-130K Episode 83, recording an 11-frame idle head <code>[0, 11)</code> and out-of-range action intervals that subsume detected sudden-change spikes.</p>
+              <p hidden><strong>2. Annotate (DAP).</strong> Computes all ten annotation products over the unmodified source episode independent of DFP masks. Select any product pill above to inspect its records across the nine sampled frames.</p>
+              <p hidden><strong>3. Compose.</strong> Each training view picks 1&ndash;3 of the ten DFP checks and a subset of the ten DAP products. FACET unions the chosen checks&rsquo; exclusion intervals, keeps the remaining source frames, and fetches the chosen products for them by original coordinate index.</p>
+            </div>
+            <figcaption><strong>Figure 1.</strong> One real episode through FACET. DFP records exclusion intervals, DAP independently annotates every source frame, and each training view composes a selection of both without modifying the recording. Click a product in step 2 to see its records.</figcaption>
+          </figure>
+
+          <h2 id="why"><span class="kicker">Design</span>One dataset, many learners</h2>
+          <p>One aggregated dataset usually serves several learners, and each needs its own answer to two questions: which samples to train on, and which supervision to learn from. A world model wants clean video with dense geometry and motion; a hierarchical policy wants consistent instructions with subtask boundaries; a visuomotor policy wants kinematically consistent episodes with embodiment signals. FACET therefore keeps the two questions apart. <span class="tag dfp">DFP</span> answers <em>which samples</em> and <span class="tag dap">DAP</span> answers <em>what supervision</em>; neither consumes the other's output, so both read the same unchanged recordings in parallel. Their results stay at source episode, camera and frame indices, and each model composes its own training view from them by source index (Figure 2). Changing a selection rule re-runs only DFP, and adding a modality runs only one DAP node.</p>
+
+          <figure id="fig-index" class="diagram">
+            <div class="diagram-scroll"><svg viewBox="0 0 860 338" role="img" aria-labelledby="fig-index-t fig-index-d">
+<title id="fig-index-t">Source recordings, two independent pipelines, one training view per model</title>
+<desc id="fig-index-d">DFP and DAP both read the unchanged source recordings. DFP decides which samples a model may use and DAP generates its supervision; each model composes its own training view from both outputs by source index.</desc>
+<defs><marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1F64C8"/></marker><marker id="ahy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#C99400"/></marker><marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#3E8E5A"/></marker></defs>
+<text x="4" y="22" class="d-title">Source data</text>
+<text x="206" y="22" class="d-title">Pipelines</text>
+<rect x="206" y="44" width="318" height="132" rx="10" fill="#DCEBFF" stroke="#1F64C8" stroke-width="1.3"/>
+<text x="220" y="66" class="d-strong" fill="#123E7C">DFP · which samples</text>
+<text x="220" y="83" class="d-small">10 filters → exclusion intervals</text>
+<g class="d-tile"><title>Motionless trim</title><rect x="220" y="94" width="74.3" height="20" rx="10" fill="#1F64C8"/><text x="257.1" y="107.8" text-anchor="middle" fill="#FFFFFF">Motionless</text></g><g class="d-tile"><title>Sudden change</title><rect x="298.3" y="94" width="89.0" height="20" rx="10" fill="#1F64C8"/><text x="342.8" y="107.8" text-anchor="middle" fill="#FFFFFF">Sudden change</text></g><g class="d-tile"><title>Extreme value</title><rect x="391.3" y="94" width="89.0" height="20" rx="10" fill="#1F64C8"/><text x="435.8" y="107.8" text-anchor="middle" fill="#FFFFFF">Extreme value</text></g><g class="d-tile"><title>Trend alignment</title><rect x="220" y="118" width="44.2" height="20" rx="10" fill="#1F64C8"/><text x="242.1" y="131.8" text-anchor="middle" fill="#FFFFFF">Trend</text></g><g class="d-tile"><title>Forward-kinematics consistency</title><rect x="268.2" y="118" width="26.1" height="20" rx="10" fill="#1F64C8"/><text x="281.2" y="131.8" text-anchor="middle" fill="#FFFFFF">FK</text></g><g class="d-tile"><title>Human motion trim</title><rect x="298.3" y="118" width="83.0" height="20" rx="10" fill="#1F64C8"/><text x="339.8" y="131.8" text-anchor="middle" fill="#FFFFFF">Human motion</text></g><g class="d-tile"><title>Episode similarity</title><rect x="385.3" y="118" width="74.3" height="20" rx="10" fill="#1F64C8"/><text x="422.4" y="131.8" text-anchor="middle" fill="#FFFFFF">Similarity</text></g><g class="d-tile"><title>Instruction consistency</title><rect x="220" y="142" width="80.4" height="20" rx="10" fill="#1F64C8"/><text x="260.2" y="155.8" text-anchor="middle" fill="#FFFFFF">Instruction</text></g><g class="d-tile"><title>Video quality</title><rect x="304.4" y="142" width="89.0" height="20" rx="10" fill="#1F64C8"/><text x="348.9" y="155.8" text-anchor="middle" fill="#FFFFFF">Video quality</text></g><g class="d-tile"><title>Video–state consistency</title><rect x="397.4" y="142" width="80.4" height="20" rx="10" fill="#1F64C8"/><text x="437.6" y="155.8" text-anchor="middle" fill="#FFFFFF">Video–state</text></g>
+<rect x="206" y="202" width="318" height="132" rx="10" fill="#FFF3C4" stroke="#D4A000" stroke-width="1.3"/>
+<text x="220" y="224" class="d-strong" fill="#7A5A00">DAP · what supervision</text>
+<text x="220" y="241" class="d-small">10 annotation types</text>
+<g class="d-tile"><title>Depth</title><rect x="220" y="252" width="44.2" height="20" rx="10" fill="#D8914E"/><text x="242.1" y="265.8" text-anchor="middle" fill="#1E2D40">Depth</text></g><g class="d-tile"><title>Surface normal</title><rect x="268.2" y="252" width="50.2" height="20" rx="10" fill="#EECE7E"/><text x="293.3" y="265.8" text-anchor="middle" fill="#1E2D40">Normal</text></g><g class="d-tile"><title>Edge</title><rect x="322.4" y="252" width="38.1" height="20" rx="10" fill="#E4C09C"/><text x="341.4" y="265.8" text-anchor="middle" fill="#1E2D40">Edge</text></g><g class="d-tile"><title>Optical flow</title><rect x="364.5" y="252" width="38.1" height="20" rx="10" fill="#DBC520"/><text x="383.6" y="265.8" text-anchor="middle" fill="#1E2D40">Flow</text></g><g class="d-tile"><title>Instance masks and tracks</title><rect x="406.6" y="252" width="62.3" height="20" rx="10" fill="#7DC8E6"/><text x="437.8" y="265.8" text-anchor="middle" fill="#1E2D40">Instance</text></g><g class="d-tile"><title>DINOv2 features</title><rect x="220" y="276" width="50.2" height="20" rx="10" fill="#35AECD"/><text x="245.1" y="289.8" text-anchor="middle" fill="#1E2D40">DINOv2</text></g><g class="d-tile"><title>CLIP features</title><rect x="274.2" y="276" width="38.1" height="20" rx="10" fill="#2D8BC4"/><text x="293.2" y="289.8" text-anchor="middle" fill="#1E2D40">CLIP</text></g><g class="d-tile"><title>Subtasks and keyframes</title><rect x="316.3" y="276" width="56.2" height="20" rx="10" fill="#E68086"/><text x="344.4" y="289.8" text-anchor="middle" fill="#1E2D40">Subtask</text></g><g class="d-tile"><title>Camera pose</title><rect x="376.5" y="276" width="77.0" height="20" rx="10" fill="#A38BC9"/><text x="415.0" y="289.8" text-anchor="middle" fill="#1E2D40">Camera pose</text></g><g class="d-tile"><title>End-effector trace</title><rect x="220" y="300" width="58.9" height="20" rx="10" fill="#BC83B8"/><text x="249.4" y="313.8" text-anchor="middle" fill="#1E2D40">EE trace</text></g>
+<text x="365.0" y="193" text-anchor="middle" class="d-tiny">run independently</text>
+<path d="M18 56V322A72 12 0 0 0 162 322V56" fill="#EEF2F7" stroke="#64748B" stroke-width="1.2"/><ellipse cx="90" cy="56" rx="72" ry="12" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2"/>
+<text x="90" y="94" text-anchor="middle" class="d-strong">Source recordings</text><text x="90" y="112" text-anchor="middle" class="d-note">LeRobot v3 · unchanged</text>
+<rect x="34.0" y="159" width="112" height="20" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/><text x="90" y="173" text-anchor="middle" class="d-tiny">ABC-130K</text>
+<rect x="34.0" y="187" width="112" height="20" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/><text x="90" y="201" text-anchor="middle" class="d-tiny">AgiBotWorld</text>
+<rect x="34.0" y="215" width="112" height="20" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/><text x="90" y="229" text-anchor="middle" class="d-tiny">RoboTwin</text>
+<rect x="34.0" y="243" width="112" height="20" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/><text x="90" y="257" text-anchor="middle" class="d-tiny">ABC-Sim</text>
+<text x="90" y="316" text-anchor="middle" class="d-note">episode · camera · frame</text>
+<path d="M162 110H203" fill="none" stroke="#1F64C8" stroke-width="1.6" marker-end="url(#ahb)"/>
+<path d="M162 268H203" fill="none" stroke="#C99400" stroke-width="1.6" marker-end="url(#ahy)"/>
+<text x="584" y="22" class="d-title">Training view per model</text>
+<path d="M524 110H532Q540 110 540 118V182" fill="none" stroke="#1F64C8" stroke-width="1.4"/>
+<path d="M524 268H532Q540 268 540 260V196" fill="none" stroke="#C99400" stroke-width="1.4"/>
+<circle cx="540" cy="189" r="7" fill="#ECFDF3" stroke="#3E8E5A" stroke-width="1.4"/><text x="540" y="192" text-anchor="middle" class="d-tiny" fill="#1F5F36">⋈</text>
+<path d="M547 189H562M562 86V292" fill="none" stroke="#3E8E5A" stroke-width="1.4" stroke-linecap="round"/>
+<path d="M562 86H581" fill="none" stroke="#3E8E5A" stroke-width="1.4" marker-end="url(#ahg)"/>
+<rect x="584" y="44" width="276" height="84" rx="9" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="596" y="65" class="d-strong">World model</text>
+<text x="596" y="90" class="d-tiny">keep</text>
+<g class="d-tile"><title>Motionless trim</title><rect x="632" y="76.0" width="74.3" height="20" rx="10" fill="#1F64C8"/><text x="669.1" y="89.8" text-anchor="middle" fill="#FFFFFF">Motionless</text></g><g class="d-tile"><title>Video quality</title><rect x="710.3" y="76.0" width="89.0" height="20" rx="10" fill="#1F64C8"/><text x="754.8" y="89.8" text-anchor="middle" fill="#FFFFFF">Video quality</text></g>
+<text x="596" y="116" class="d-tiny">learn</text>
+<g class="d-tile"><title>Depth</title><rect x="632" y="102.0" width="44.2" height="20" rx="10" fill="#D8914E"/><text x="654.1" y="115.8" text-anchor="middle" fill="#1E2D40">Depth</text></g><g class="d-tile"><title>Surface normal</title><rect x="680.2" y="102.0" width="50.2" height="20" rx="10" fill="#EECE7E"/><text x="705.3" y="115.8" text-anchor="middle" fill="#1E2D40">Normal</text></g><g class="d-tile"><title>Optical flow</title><rect x="734.4000000000001" y="102.0" width="38.1" height="20" rx="10" fill="#DBC520"/><text x="753.5" y="115.8" text-anchor="middle" fill="#1E2D40">Flow</text></g><g class="d-tile"><title>Instance masks and tracks</title><rect x="776.5000000000001" y="102.0" width="62.3" height="20" rx="10" fill="#7DC8E6"/><text x="807.7" y="115.8" text-anchor="middle" fill="#1E2D40">Instance</text></g>
+<path d="M562 189H581" fill="none" stroke="#3E8E5A" stroke-width="1.4" marker-end="url(#ahg)"/>
+<rect x="584" y="147" width="276" height="84" rx="9" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="596" y="168" class="d-strong">Hierarchical policy</text>
+<text x="596" y="193" class="d-tiny">keep</text>
+<g class="d-tile"><title>Episode similarity</title><rect x="632" y="179.0" width="74.3" height="20" rx="10" fill="#1F64C8"/><text x="669.1" y="192.8" text-anchor="middle" fill="#FFFFFF">Similarity</text></g><g class="d-tile"><title>Instruction consistency</title><rect x="710.3" y="179.0" width="80.4" height="20" rx="10" fill="#1F64C8"/><text x="750.5" y="192.8" text-anchor="middle" fill="#FFFFFF">Instruction</text></g>
+<text x="596" y="219" class="d-tiny">learn</text>
+<g class="d-tile"><title>Subtasks and keyframes</title><rect x="632" y="205.0" width="56.2" height="20" rx="10" fill="#E68086"/><text x="660.1" y="218.8" text-anchor="middle" fill="#1E2D40">Subtask</text></g><g class="d-tile"><title>CLIP features</title><rect x="692.2" y="205.0" width="38.1" height="20" rx="10" fill="#2D8BC4"/><text x="711.2" y="218.8" text-anchor="middle" fill="#1E2D40">CLIP</text></g>
+<path d="M562 292H581" fill="none" stroke="#3E8E5A" stroke-width="1.4" marker-end="url(#ahg)"/>
+<rect x="584" y="250" width="276" height="84" rx="9" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="596" y="271" class="d-strong">Visuomotor policy</text>
+<text x="596" y="296" class="d-tiny">keep</text>
+<g class="d-tile"><title>Motionless trim</title><rect x="632" y="282.0" width="74.3" height="20" rx="10" fill="#1F64C8"/><text x="669.1" y="295.8" text-anchor="middle" fill="#FFFFFF">Motionless</text></g><g class="d-tile"><title>Forward-kinematics consistency</title><rect x="710.3" y="282.0" width="26.1" height="20" rx="10" fill="#1F64C8"/><text x="723.3" y="295.8" text-anchor="middle" fill="#FFFFFF">FK</text></g><g class="d-tile"><title>Video–state consistency</title><rect x="740.4" y="282.0" width="80.4" height="20" rx="10" fill="#1F64C8"/><text x="780.6" y="295.8" text-anchor="middle" fill="#FFFFFF">Video–state</text></g>
+<text x="596" y="322" class="d-tiny">learn</text>
+<g class="d-tile"><title>End-effector trace</title><rect x="632" y="308.0" width="58.9" height="20" rx="10" fill="#BC83B8"/><text x="661.5" y="321.8" text-anchor="middle" fill="#1E2D40">EE trace</text></g><g class="d-tile"><title>Camera pose</title><rect x="694.9" y="308.0" width="77.0" height="20" rx="10" fill="#A38BC9"/><text x="733.4" y="321.8" text-anchor="middle" fill="#1E2D40">Camera pose</text></g><g class="d-tile"><title>DINOv2 features</title><rect x="775.9" y="308.0" width="50.2" height="20" rx="10" fill="#35AECD"/><text x="801.0" y="321.8" text-anchor="middle" fill="#1E2D40">DINOv2</text></g>
+</svg></div>
+            <figcaption><strong>Figure 2.</strong> DFP and DAP read the same source recordings independently. Each model keeps the samples that pass its chosen filters and learns from its chosen annotation types; the three recipes are examples.</figcaption>
+          </figure>
+
+          <h2 id="model"><span class="kicker">Modeling</span>Two operators, one source</h2>
+          <p>FACET formalizes the workflow so that the outputs of both pipelines stay tied to the source. A LeRobot v3 dataset is a logical view: many episodes share Parquet and MP4 files, and metadata recovers their boundaries. With <span class="nw">\(N\)</span> episodes of <span class="nw">\(T_i\)</span> steps,</p>
+          <p class="eq">\[ \mathcal{D}_{\mathrm{raw}} = \bigl(\mathcal{M},\{\tau_i\}_{i=1}^{N}\bigr),\qquad \tau_i = \bigl((\mathbf{o}_{i,t},\mathbf{s}_{i,t},\mathbf{a}_{i,t},\ell_{i,t})\bigr)_{t=0}^{T_i-1}, \]</p>
+          <p>where <span class="nw">\(t\)</span> always refers to the original recorded step. The two pipelines are operators on the <em>same</em> input:</p>
+          <p class="eq">\[ (\mathcal{I}^{-},\mathcal{E}) = \operatorname{DFP}(\mathcal{D}_{\mathrm{raw}}),\qquad \mathcal{Z} = \operatorname{DAP}(\mathcal{D}_{\mathrm{raw}}). \]</p>
+          <p>DFP returns exclusion intervals <span class="nw">\([b,e)\)</span> per episode, a whole-episode exclusion being <span class="nw">\([0,T_i)\)</span>, together with the events and evidence <span class="nw">\(\mathcal{E}\)</span> behind them; only findings the configured policy marks for exclusion enter <span class="nw">\(\mathcal{I}^{-}\)</span>, so a diagnostic event need not remove data. The intervals induce a binary mask <span class="nw">\(\mathbf{m}_i\)</span>. DAP returns, for each of <span class="nw">\(K\)</span> products, records with their own source correspondence and native granularity: a depth map belongs to one camera observation, optical flow to a frame pair, a subtask to an interval, a camera pose to an episode or frame. Their combination is a logical dataset</p>
+          <p class="eq">\[ \mathcal{D}_{\mathrm{processed}} = \bigl(\mathcal{M},\ \{(\tau_i, \mathbf{m}_i, \mathcal{Z}_i)\}_{i=1}^{N},\ \mathcal{E}\bigr). \]</p>
+          <p>A training view selects steps with <span class="nw">\(m_{i,t}=1\)</span> and fetches the needed products by source index. Samples are drawn only within maximal contiguous runs of retained steps: in Figure 1, the mask <span class="nw">\((0,0,1,1,1,0,1,1,1)\)</span> yields two runs that are never treated as consecutive, because observation histories, action targets and pairwise annotations are only valid inside a run.</p>
+          <ul class="pts">
+            <li><strong>Selection is a reusable policy.</strong> The mask and its evidence are auditable, and several models can apply different masks to one recording.</li>
+            <li><strong>Annotation keeps full context.</strong> Because DAP reads unmasked episodes, optical flow, tracking and subtask segmentation see the whole demonstration regardless of later filter thresholds.</li>
+            <li><strong>Either pipeline can run alone.</strong> DFP alone leaves <span class="nw">\(\mathcal{Z}\)</span> empty; DAP alone sets every mask to ones. Missing or invalid annotations stay distinguishable from usable supervision.</li>
+          </ul>
+
+          <h2 id="dfp"><span class="kicker">Data Filtering Pipeline</span>DFP: filtering as an auditable selection policy</h2>
+          <p>A filtering decision depends on three things that change independently: what a filter computes, what the recorded signals mean, and which checks a run enables. DFP keeps them in three YAML layers. The <strong>filter</strong> layer holds dataset-agnostic algorithm defaults. The <strong>dataset</strong> layer names the recorded fields and their physical roles. The <strong>run</strong> layer composes the pipeline and the executor.</p>
+
+          <p>DFP ships ten checks. Five score state–action signals frame by frame (motionless trim, sudden change, extreme value, trend alignment, FK consistency); five reason over whole episodes, first frames or decoded video (instruction consistency with a VLM, video quality, video–state consistency against SAM 3 masks, episode similarity, and human-motion trim for handheld UMI-style recordings). Figure 3 replays each on a real episode.</p>
+
+          <figure class="anim" id="fig-filters">
+            <div class="anim-stage"></div>
+            <div class="anim-bar tight">
+              <button type="button" class="anim-step"><span class="n">1</span>Motionless</button>
+              <button type="button" class="anim-step"><span class="n">2</span>Sudden change</button>
+              <button type="button" class="anim-step"><span class="n">3</span>Extreme value</button>
+              <button type="button" class="anim-step"><span class="n">4</span>Trend</button>
+              <button type="button" class="anim-step"><span class="n">5</span>FK consistency</button>
+              <button type="button" class="anim-step"><span class="n">6</span>Human motion</button>
+              <button type="button" class="anim-step"><span class="n">7</span>Similarity</button>
+              <button type="button" class="anim-step"><span class="n">8</span>Instruction</button>
+              <button type="button" class="anim-step"><span class="n">9</span>Video quality</button>
+              <button type="button" class="anim-step"><span class="n">10</span>Video–state</button>
+              <button type="button" class="icon-btn anim-play" aria-label="Pause"></button>
+            </div>
+            <div class="anim-cap">
+              <p><strong>1. Motionless trim.</strong> Joint activity falls below threshold (0.247) across frames 0–10 of ABC-130K Episode 83, trimming idle head <code>[0, 11)</code>.</p>
+              <p hidden><strong>2. Sudden change.</strong> Recorded <code>action_right[3]</code> exceeds the smoothed-reference residual threshold at five frames (four within the displayed window); the episode passes the sudden-change gate, while these frames are independently excluded by the extreme-value filter.</p>
+              <p hidden><strong>3. Extreme value.</strong> <code>action_right[4]</code> exits the dataset's expanded q1–q99 envelope <code>[−1.50, 1.43]</code> for 86 frames starting at frame 91, plus four subsequent intervals.</p>
+              <p hidden><strong>4. Trend alignment.</strong> At optimal lag (+5 frames), action–state directional agreement is 0.59 (&lt; 0.60 threshold), rejecting the full episode (2,711 frames).</p>
+              <p hidden><strong>5. FK consistency.</strong> URDF forward-kinematics pose diverges from logged end-effector pose by up to 0.088 m (&gt; 0.02 m threshold), rejecting the episode (AgiBotWorld).</p>
+              <p hidden><strong>6. Human motion trim.</strong> Detects shared bimanual horizontal operator approach within the initial 6 s; shared motion terminates at frame 102, trimming <code>[0, 102)</code> (HiFi-UMI-2K-v3, Episode 1,045).</p>
+              <p hidden><strong>7. Episode similarity.</strong> Fixed-size state-trajectory descriptors identify Episode 394 at distance 0.020 (&lt; 0.05 threshold) from retained representative Episode 356 (HiFi-UMI-2K-v3, “Take out a tissue.”).</p>
+              <p hidden><strong>8. Instruction consistency.</strong> VLM verification confirms scene–instruction alignment on the initial frame (dish rack and tableware present; verdict: pass).</p>
+              <p hidden><strong>9. Video quality.</strong> Full-stream decode verification over 2,016 frames detects 0 black, 0 static, and 0 undecodable frames (verdict: pass).</p>
+              <p hidden><strong>10. Video–state consistency.</strong> IoU between URDF-rendered and video-segmented robot masks remains consistently above the 0.35 threshold across sampled frames (verdict: pass).</p>
+            </div>
+            <figcaption><strong>Figure 3.</strong> Diagnostic trace of all ten DFP checks: seven real flagged instances and three passing episode-level checks. The lower bar depicts episode-level retained intervals with the plotted temporal window marked in navy.</figcaption>
+          </figure>
+
+          <p>Across four large corpora (6,733 h, 721.1M frames), the five trajectory checks flag 10.62%–22.46% of frames after deduplication, and the dominant defect depends on how data was collected: trend misalignment dominates ABC-130K (17.12%), idle-head trimming dominates AgiBotWorld (8.04%) and RoboTwin (8.41%); per-dataset totals are in Table 1. Filtering all 3,586 h of ABC-130K takes about three hours on one 32-CPU machine.</p>
+
+
+
+          <div class="ds-wrap">
+            <table class="ds-table">
+              <thead><tr><th scope="col">Dataset</th><th scope="col">Duration (h)</th><th scope="col">Source frames (M)</th><th scope="col">Flagged</th><th scope="col">Retained (h)</th><th scope="col">Retained frames (M)</th><th scope="col">Wall-clock</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">ABC-130K</th><td>3,586</td><td>387.33</td><td><strong>22.46%</strong></td><td>2,781</td><td>300.32</td><td>2h 59m</td></tr>
+                <tr><th scope="row">AgiBotWorld</th><td>2,622</td><td>283.15</td><td><strong>13.65%</strong></td><td>2,264</td><td>244.50</td><td>3h 12m</td></tr>
+                <tr><th scope="row">RoboTwin</th><td>112</td><td>6.08</td><td><strong>10.62%</strong></td><td>101</td><td>5.43</td><td>11m</td></tr>
+                <tr><th scope="row">ABC-Sim</th><td>413</td><td>44.55</td><td><strong>11.04%</strong></td><td>367</td><td>39.63</td><td>1h 37m</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">Table 1. Five trajectory checks end to end on one node with 32 CPUs and 256 GB RAM. Episode-level checks are illustrated in Figure 3.</p>
+
+          <h2 id="dap"><span class="kicker">Data Annotation Pipeline</span>DAP: annotation as source-aligned attachments</h2>
+          <p><strong>Why these annotations.</strong> Manipulation policies need to know where interaction can occur, what is moving, which object is involved, and when the next phase of the task begins. Depth, surface normals and edges describe scene layout and contact geometry; optical flow shows what moves; instance masks and tracks show which object is involved; subtask text and keyframes mark the phase of the task; DINOv2 and CLIP add learned visual representations; camera poses and end-effector traces relate the images to robot geometry. Recent world-action models and policies use such signals as prediction targets, conditioning inputs or intermediate supervision, and almost always need them aligned with the source: dense targets matched to pixels and time steps, subtask labels matched to actions, geometry in a known frame. DAP keeps every product in source coordinates so these correspondences hold.</p>
+          <p>Annotation models come from different codebases, want different inputs and Python stacks, and emit outputs at different granularities. DAP isolates that heterogeneity in <strong>nodes</strong> and keeps everything else in a shared <strong>controller</strong> that plans, schedules, assembles and recovers. Every node follows the same four-step contract: <em>select</em> the source observations it needs, <em>adapt</em> them to the model's input, run <em>inference</em>, and <em>project</em> the result back to original episode, camera and frame indices in a declared storage form. This contract is what lets ten products from ten codebases be joined downstream without bookkeeping, and keeps each node small enough to replace.</p>
+
+          <figure class="anim" id="fig-products">
+            <div class="anim-stage"></div>
+            <div class="anim-bar">
+              <button type="button" class="anim-step"><span class="n">1</span>Products</button>
+              <button type="button" class="anim-step"><span class="n">2</span>Axes</button>
+              <button type="button" class="anim-step"><span class="n">3</span>Granularity</button>
+              <button type="button" class="icon-btn anim-play" aria-label="Pause"></button>
+            </div>
+            <div class="anim-cap">
+              <p><strong>1. Products.</strong> Ten annotation products alongside source RGB, each produced by a standardized inference node.</p>
+              <p hidden><strong>2. Axes.</strong> Products partition cleanly across six representation axes: Appearance, Geometry, Semantic, Plan, Motion, and Embodiment.</p>
+              <p hidden><strong>3. Granularity.</strong> Outputs are stored at native granularity (video stream, per-frame, 2 Hz sampled, temporal interval, or episode) and indexed by canonical source coordinates.</p>
+            </div>
+            <figcaption><strong>Figure 4.</strong> The ten DAP products, grouped by what they describe (six axes) and by the granularity at which they are stored. Each comes from a node that follows the same select, adapt, infer, project contract.</figcaption>
+          </figure>
+
+          <p>Products are stored at their native granularity and joined by source index. Figure 5 shows one episode at five sampled frames: dense video streams, per-frame token grids and instance tracks, 2 Hz CLIP codes, interval-level subtask descriptions and one camera transform all line up without any re-synchronization.</p>
+
+          <figure class="anim" id="fig-records">
+            <div class="anim-stage"></div>
+            <div class="anim-bar">
+              <button type="button" class="anim-step"><span class="n">1</span>Select</button>
+              <button type="button" class="anim-step"><span class="n">2</span>Annotate</button>
+              <button type="button" class="anim-step"><span class="n">3</span>Join</button>
+              <button type="button" class="icon-btn anim-play" aria-label="Pause"></button>
+            </div>
+            <div class="anim-cap">
+              <p><strong>1. Select.</strong> First five sampled frames (<code>f0, f225, f465, f705, f945</code>) from ABC-130K Episode 713 (<em>fold and stack the t shirts</em>, 1,900 frames, top camera).</p>
+              <p hidden><strong>2. Annotate.</strong> One column per product, each at its native granularity: video-level geometry and motion maps, per-frame instance tracks, EE traces and DINOv2 codes, 2 Hz CLIP codes, 16 subtask intervals, and a single 4×4 camera transform.</p>
+              <p hidden><strong>3. Join.</strong> Nothing is resampled onto a common grid: every record keeps its own granularity and is addressed by source frame. Each highlighted frame (for example <code>f945</code>) fetches its depth, normal, edge and flow maps, its instance masks, EE trace and DINOv2 grid, its 2 Hz CLIP code, the subtask interval that contains it (<code>[730, 996)</code>), and the episode&rsquo;s single camera transform.</p>
+            </div>
+            <figcaption><strong>Figure 5.</strong> Decoded multi-granularity records for the first five sampled frames (<code>f0–f945</code>) of ABC-130K Episode 713, with every product side by side for each frame. Where a sampled frame is stationary, optical flow displays the nearest frame with non-zero motion.</figcaption>
+          </figure>
+
+          <h2 id="execution"><span class="kicker">Execution</span>Scheduling follows the storage layout</h2>
+          <p>Robot datasets pack many episodes into one Parquet or MP4 file. A tool that treats episodes as independent clips re-reads and re-decodes the same file for each one, and a model server that waits for each input leaves the GPU idle. Both pipelines therefore schedule <em>physical files</em>, bound how much work is outstanding, and resume from outputs that were validated rather than merely present.</p>
+
+          <figure id="fig-exec" class="diagram">
+            <div class="diagram-scroll"><svg viewBox="0 0 860 300" role="img" aria-labelledby="fig-exec-t">
+              <title id="fig-exec-t">Per-file scheduling and bounded overlap of preparation, inference and writing</title>
+              <!-- panel a -->
+              <rect x="1" y="1" width="408" height="298" rx="12" fill="#FFFFFF" stroke="#CBD5E1"/>
+              <text x="18" y="28" class="d-title">(a) Schedule by storage file</text>
+              <text x="18" y="46" class="d-sub">one file holds several episodes (e0–e3)</text>
+              <text x="18" y="76" class="d-strong">Per-episode tasks</text>
+              <g id="ep-tasks">
+                <g transform="translate(18 86)"><rect width="88" height="42" rx="7" fill="#F8FAFC" stroke="#CBD5E1"/><rect x="8" y="10" width="72" height="10" rx="2" fill="#E2E8F0"/><rect x="8" y="10" width="18" height="10" rx="2" fill="#1F64C8"/><text x="44" y="35" text-anchor="middle" class="d-tiny">read file</text></g>
+                <g transform="translate(114 86)"><rect width="88" height="42" rx="7" fill="#F8FAFC" stroke="#CBD5E1"/><rect x="8" y="10" width="72" height="10" rx="2" fill="#E2E8F0"/><rect x="26" y="10" width="18" height="10" rx="2" fill="#1F64C8"/><text x="44" y="35" text-anchor="middle" class="d-tiny">read file</text></g>
+                <g transform="translate(210 86)"><rect width="88" height="42" rx="7" fill="#F8FAFC" stroke="#CBD5E1"/><rect x="8" y="10" width="72" height="10" rx="2" fill="#E2E8F0"/><rect x="44" y="10" width="18" height="10" rx="2" fill="#1F64C8"/><text x="44" y="35" text-anchor="middle" class="d-tiny">read file</text></g>
+                <g transform="translate(306 86)"><rect width="88" height="42" rx="7" fill="#F8FAFC" stroke="#CBD5E1"/><rect x="8" y="10" width="72" height="10" rx="2" fill="#E2E8F0"/><rect x="62" y="10" width="18" height="10" rx="2" fill="#1F64C8"/><text x="44" y="35" text-anchor="middle" class="d-tiny">read file</text></g>
+              </g>
+              <text x="18" y="148" class="d-warn">4 tasks · the same file is read and decoded 4 times</text>
+              <text x="18" y="182" class="d-strong">Per-file task (FACET)</text>
+              <g transform="translate(18 192)"><rect width="376" height="42" rx="7" fill="#EEF5FF" stroke="#1F64C8"/>
+                <rect x="12" y="10" width="352" height="12" rx="3" fill="#1F64C8"/>
+                <path d="M100 10v12M188 10v12M276 10v12" stroke="#fff" stroke-width="2"/>
+                <text x="56" y="20" text-anchor="middle" class="d-tiny" style="fill:#fff;font-weight:600">e0</text><text x="144" y="20" text-anchor="middle" class="d-tiny" style="fill:#fff;font-weight:600">e1</text><text x="232" y="20" text-anchor="middle" class="d-tiny" style="fill:#fff;font-weight:600">e2</text><text x="320" y="20" text-anchor="middle" class="d-tiny" style="fill:#fff;font-weight:600">e3</text>
+                <text x="188" y="36" text-anchor="middle" class="d-tiny">read once · episode boundaries kept inside the task</text></g>
+              <text x="18" y="262" class="d-note"><tspan class="d-b">DFP</tspan> Parquet-file tasks over a two-level pool (tasks × processes)</text>
+              <text x="18" y="280" class="d-note"><tspan class="d-b">DAP</tspan> video–camera tasks for depth, normals, edges and flow</text>
+
+              <!-- panel b: generated by tools/fig8_exec.py -->
+              <rect x="429" y="1" width="430" height="298" rx="12" fill="#FFFFFF" stroke="#CBD5E1"/>
+              <text x="446" y="28" class="d-title">(b) Overlap preparation with inference</text>
+              <text x="446" y="46" class="d-sub">one worker · each task: P prepare → I infer → W write · schematic</text>
+              <text x="446" y="76" class="d-strong">in-flight limit 1</text><text x="446" y="98" class="d-tiny">CPU</text><text x="446" y="120" class="d-tiny">GPU</text><rect x="484.8" y="108" width="44.5" height="16" rx="3" class="ln-idle"/><rect x="576.8" y="108" width="67.5" height="16" rx="3" class="ln-idle"/><rect x="691.8" y="108" width="67.5" height="16" rx="3" class="ln-idle"/><rect x="806.8" y="108" width="21.5" height="16" rx="3" class="ln-idle"/><rect x="484.8" y="86" width="44.5" height="16" rx="3" class="ln-prep"/><text x="507.0" y="97.5" text-anchor="middle" class="d-seg">P1</text><rect x="576.8" y="86" width="21.5" height="16" rx="3" class="ln-write"/><text x="587.5" y="97.5" text-anchor="middle" class="d-seg">W1</text><rect x="599.8" y="86" width="44.5" height="16" rx="3" class="ln-prep"/><text x="622.0" y="97.5" text-anchor="middle" class="d-seg">P2</text><rect x="691.8" y="86" width="21.5" height="16" rx="3" class="ln-write"/><text x="702.5" y="97.5" text-anchor="middle" class="d-seg">W2</text><rect x="714.8" y="86" width="44.5" height="16" rx="3" class="ln-prep"/><text x="737.0" y="97.5" text-anchor="middle" class="d-seg">P3</text><rect x="806.8" y="86" width="21.5" height="16" rx="3" class="ln-write"/><text x="817.5" y="97.5" text-anchor="middle" class="d-seg">W3</text><rect x="530.8" y="108" width="44.5" height="16" rx="3" class="ln-infer"/><text x="553.0" y="119.5" text-anchor="middle" class="d-seg">I1</text><rect x="645.8" y="108" width="44.5" height="16" rx="3" class="ln-infer"/><text x="668.0" y="119.5" text-anchor="middle" class="d-seg">I2</text><rect x="760.8" y="108" width="44.5" height="16" rx="3" class="ln-infer"/><text x="783.0" y="119.5" text-anchor="middle" class="d-seg">I3</text><path d="M829 82v44" stroke="#94A3B8" stroke-width="1.3" stroke-dasharray="3 3"/><text x="825" y="76" text-anchor="end" class="d-tiny">end · 15 units</text>
+              <text x="446" y="150" class="d-strong">in-flight limit 2</text><text x="446" y="172" class="d-tiny">CPU</text><text x="446" y="194" class="d-tiny">GPU</text><rect x="484.8" y="182" width="44.5" height="16" rx="3" class="ln-idle"/><rect x="622.8" y="182" width="21.5" height="16" rx="3" class="ln-idle"/><rect x="691.8" y="182" width="21.5" height="16" rx="3" class="ln-idle"/><rect x="484.8" y="160" width="44.5" height="16" rx="3" class="ln-prep"/><text x="507.0" y="171.5" text-anchor="middle" class="d-seg">P1</text><rect x="530.8" y="160" width="44.5" height="16" rx="3" class="ln-prep"/><text x="553.0" y="171.5" text-anchor="middle" class="d-seg">P2</text><rect x="576.8" y="160" width="21.5" height="16" rx="3" class="ln-write"/><text x="587.5" y="171.5" text-anchor="middle" class="d-seg">W1</text><rect x="599.8" y="160" width="44.5" height="16" rx="3" class="ln-prep"/><text x="622.0" y="171.5" text-anchor="middle" class="d-seg">P3</text><rect x="645.8" y="160" width="21.5" height="16" rx="3" class="ln-write"/><text x="656.5" y="171.5" text-anchor="middle" class="d-seg">W2</text><rect x="691.8" y="160" width="21.5" height="16" rx="3" class="ln-write"/><text x="702.5" y="171.5" text-anchor="middle" class="d-seg">W3</text><rect x="530.8" y="182" width="44.5" height="16" rx="3" class="ln-infer"/><text x="553.0" y="193.5" text-anchor="middle" class="d-seg">I1</text><rect x="576.8" y="182" width="44.5" height="16" rx="3" class="ln-infer"/><text x="599.0" y="193.5" text-anchor="middle" class="d-seg">I2</text><rect x="645.8" y="182" width="44.5" height="16" rx="3" class="ln-infer"/><text x="668.0" y="193.5" text-anchor="middle" class="d-seg">I3</text><path d="M714 156v44" stroke="#3E8E5A" stroke-width="1.3" stroke-dasharray="3 3"/><text x="710" y="150" text-anchor="end" class="d-ok">end · 10 units</text>
+              <g transform="translate(446 220)"><rect width="12" height="10" rx="2" class="ln-prep"/><text x="17" y="9" class="d-tiny">prepare (CPU)</text><rect x="104" width="12" height="10" rx="2" class="ln-infer"/><text x="121" y="9" class="d-tiny">infer (GPU)</text><rect x="200" width="12" height="10" rx="2" class="ln-write"/><text x="217" y="9" class="d-tiny">write (CPU)</text><rect x="290" width="12" height="10" rx="2" class="ln-idle"/><text x="307" y="9" class="d-tiny">GPU idle</text></g>
+              <text x="446" y="254" class="d-note">With two tasks in flight, the next input is prepared while</text>
+              <text x="446" y="270" class="d-note">the GPU runs; gains follow idle time (CLIP up to 3.43×,</text>
+              <text x="446" y="286" class="d-note">edge ≤ 1.05×; measured in Figure 7b).</text>
+            </svg></div>
+            <figcaption><strong>Figure 6.</strong> The two execution principles. (a) Scheduling per physical file reads and decodes shared storage once. (b) A bounded in-flight limit lets one task's input preparation and another's output writing overlap with model execution; panel (b) is a schematic timeline, measured speedups are in Figure 7b.</figcaption>
+          </figure>
+
+          <p><strong>DFP</strong> groups the selected episodes by Parquet file so each worker loads a file once, and parallelizes at two levels: datasets (or tasks) run concurrently, largest first, and file tasks inside each are spread over a process pool whose workers initialize storage and filters once. Video filters can instead use a device-aware file queue with one worker per GPU. On 6,400 ABC-130K episodes, going from one task with one process to eight tasks with four processes cuts runtime from 1,948.8 s to 115.9 s, a 16.8× speedup with identical filtering results.</p>
+
+          <p>Overlap pays off where the GPU was waiting. Nodes below 50% utilization at limit 1 (CLIP, optical flow, DINOv2, subtask) gain 1.3–3.43×; compute-bound nodes (edge at 85–96%, normals up to 86%) gain at most 1.07×. Across limits 1–8 the emitted annotations are identical.</p>
+
+          <figure id="fig-exec-perf" class="chart-card two-up">
+            <div class="panels">
+              <div class="panel" id="fig-scaling">
+                <p class="panel-title">(a) DFP · two-level parallelism</p>
+                <div class="race" data-race="dfp"></div>
+                <div id="plot-scaling" class="plot" style="height:400px"></div>
+              </div>
+              <div class="panel" id="fig-speedup">
+                <p class="panel-title">(b) DAP · overlapped execution</p>
+                <div class="race" data-race="dap"></div>
+                <div id="plot-speedup" class="plot" style="height:400px"></div>
+              </div>
+            </div>
+            <figcaption><strong>Figure 7.</strong> Measured speedups, with identical outputs in every configuration. (a) DFP wall-clock runtime on 6,400 ABC-130K episodes from 32 tasks, concurrent tasks on the x axis and processes per task as bars. The fastest is 8 tasks × 4 processes (115.9 s, 16.8×); 8 tasks × 8 processes oversubscribes the 32 cores (131.2 s). Runtime excludes data preparation, queueing and S3 upload. (b) DAP speedup per node and dataset: runtime at in-flight limit 1 divided by the fastest runtime at limits 2–8. Bars start at 1.0× (no gain); diamonds and the right-hand column give the four-dataset mean. Each configuration was measured once. Above each chart, the baseline and a faster configuration replay their measured runtimes side by side; click any bar to replay it (DAP runtimes are from the report's appendix timelines).</figcaption>
+          </figure>
+
+          <h2 id="policy"><span class="kicker">Policy Study</span>A first look at generated supervision in policy training</h2>
+          <div class="callout"><strong>Protocol.</strong> A shared Fast-WAM baseline (<em>B</em>) is trained on clean RoboTwin (50 tasks × 50 episodes) and compared with single-modality arms (<em>B+X</em>) that add a prediction head or adapter for one DAP product. Auxiliary heads are dropped at export, so every policy sees the same RGB, proprioceptive state and language at deployment. Final checkpoints are evaluated closed loop for 100 episodes per task in <strong>C2C</strong> (clean scenes, seen instructions) and <strong>C2R</strong> (randomized scenes, unseen instructions). The study is exploratory: each arm uses one training seed and independently admitted scenes, so the results indicate where to look next rather than an established ranking of modalities.</div>
+
+<figure class="anim" id="fig-policy">
+            <div class="anim-stage"></div>
+            <div class="anim-bar">
+              <button type="button" class="anim-step"><span class="n">1</span>Baseline</button>
+              <button type="button" class="anim-step"><span class="n">2</span>C2C</button>
+              <button type="button" class="anim-step"><span class="n">3</span>C2R</button>
+              <button type="button" class="anim-step"><span class="n">4</span>Transfer</button>
+              <button type="button" class="icon-btn anim-play" aria-label="Pause"></button>
+            </div>
+            <div class="anim-cap">
+              <p><strong>1. Baseline.</strong> The RGB-only policy succeeds on 70.56% of C2C episodes and 4.24% under C2R. Each board holds 100 dots, one per percentage point of task-macro success, so the gap between the two settings is itself the picture. The eight arms below add one DAP product as an auxiliary training target.</p>
+              <p hidden><strong>2. C2C.</strong> On clean scenes with seen instructions, dense geometry and motion targets gain most: optical flow and depth +2.52 pp, edge +2.12 pp. The left board adds the leading change to the baseline. Click an arm to see its own change.</p>
+              <p hidden><strong>3. C2R.</strong> Under randomized scenes and unseen instructions the gains shrink: flow +1.08 pp, edge +0.66 pp, normal +0.48 pp, depth +0.22 pp. The higher-level targets and CLIP fall below the baseline.</p>
+              <p hidden><strong>4. Transfer.</strong> Both changes of each arm on one axis, ranked by C2R: the hollow ring is its C2C change, the filled dot its C2R change. The four dense-signal arms stay above the baseline; the higher-level targets keep their C2C gain but lose it under the shift, and CLIP trails the baseline in both settings.</p>
+            </div>
+            <figcaption><strong>Figure 8.</strong> Closed-loop task-macro success-rate change (percentage points) relative to the RGB-only baseline (C2C 70.56%, C2R 4.24%) for eight auxiliary products, colored by annotation axis. Each dot of a board is one percentage point; in the last step the C2C (hollow) and C2R (filled) change of each arm share one axis, ranked by C2R.</figcaption>
+          </figure>
+
+          <ul class="pts">
+            <li><strong>Dense geometry and motion targets showed the largest gains.</strong> Optical flow and depth reach 73.08% in C2C (+2.52 pp), followed by edges (+2.12 pp) and normals (+0.94 pp); all four stay positive under C2R, led by optical flow (+1.08 pp, 5.32%).</li>
+            <li><strong>Higher-level targets transfer less.</strong> DINOv2 (+1.28 pp), end-effector traces (+0.86 pp) and subtasks (+0.78 pp) improve C2C but turn slightly negative under C2R (−0.16 to −0.54 pp); CLIP trails the baseline in both.</li>
+            <li><strong>The out-of-distribution gap remains.</strong> C2R success stays ≤ 5.32% for every arm; a single auxiliary loss does not bridge a joint visual and linguistic shift.</li>
+          </ul>
+
+          <h2 id="start"><span class="kicker">Open Source</span>Use it, then extend it</h2>
+          <a class="res-link" href="https://github.com/Sage-PhysicalAI/FACET"><svg class="res-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.9 10.9c.6.1.8-.2.8-.5v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.4-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.2 4.7 18.2 5 18.2 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.6.8.5A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg><span class="res-t"><b>Sage-PhysicalAI/FACET</b><span>Code, configurations and documentation for DFP and DAP · GitHub</span></span><span class="res-go" aria-hidden="true">↗</span></a>
+          <p>DFP and DAP live in one repository but share no code: each has its own configuration, tests and bilingual documentation stricter. Unit tests need no real data and no GPU.</p>
+
+          <div class="repo-grid">
+<pre class="repo"><span class="c">FACET/</span>
+├── <b>DFP/</b>  Data Filtering Pipeline
+│   ├── dfp/       filters, runner, collection
+│   ├── configs/   dataset · filter · run
+│   └── docs/      10 filter pages, extending
+└── <b>DAP/</b>  Data Annotation Pipeline
+    ├── dap/       controller, registry, execution
+    │   └── annocations/&lt;node&gt;/   one package per node
+    ├── configs/   dataset · node · env · run
+    └── docs/      architecture, output contracts</pre>
+            <ul class="pts repo-notes">
+              <li><a href="https://github.com/Sage-PhysicalAI/FACET/blob/main/DFP/docs/index.md">DFP documentation</a>: configuration, running and sharding, outputs, the ten filters, and <a href="https://github.com/Sage-PhysicalAI/FACET/blob/main/DFP/docs/extending/new-filter.md">implementing a new filter</a>.</li>
+              <li><a href="https://github.com/Sage-PhysicalAI/FACET/blob/main/DAP/docs/README.md">DAP documentation</a>: <a href="https://github.com/Sage-PhysicalAI/FACET/blob/main/DAP/docs/architecture.md">architecture</a>, configuration, <a href="https://github.com/Sage-PhysicalAI/FACET/blob/main/DAP/docs/output_contracts.md">output contracts</a>, deployment and operations.</li>
+              <li>Source data is never modified; credentials stay out of YAML; third-party model licenses are listed in <a href="https://github.com/Sage-PhysicalAI/FACET/blob/main/THIRD_PARTY_LICENSES.md">THIRD_PARTY_LICENSES</a>.</li>
+            </ul>
+          </div>
+
+          <h2 id="release"><span class="kicker">Data</span>Ten annotation products for four datasets</h2>
+          <!-- TODO: replace with the final Hugging Face dataset URL once the release is public -->
+          <a class="res-link" href="https://huggingface.co/datasets/Sage-PhysicalAI/FACET"><svg class="res-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11.5" r="9" fill="#FFD21E"/><ellipse cx="8.6" cy="9.4" rx="1.25" ry="1.5" fill="#32343D"/><ellipse cx="15.4" cy="9.4" rx="1.25" ry="1.5" fill="#32343D"/><path d="M7.6 12.6c.9 2.3 2.6 3.4 4.4 3.4s3.5-1.1 4.4-3.4z" fill="#32343D"/><path d="M9.4 14.6c.8.7 1.7 1.1 2.6 1.1s1.8-.4 2.6-1.1c-.8-.5-1.7-.7-2.6-.7s-1.8.2-2.6.7z" fill="#F4474B"/><path d="M2.6 15.2c1-.9 2.4-.6 3.2.4l1.6 2.2c.6.8.3 1.9-.6 2.3-1.6.7-3.4.2-4.4-1.2-.7-1-.7-2.8.2-3.7zM21.4 15.2c-1-.9-2.4-.6-3.2.4l-1.6 2.2c-.6.8-.3 1.9.6 2.3 1.6.7 3.4.2 4.4-1.2.7-1 .7-2.8-.2-3.7z" fill="#FF9D0B"/></svg><span class="res-t"><b>FACET annotations</b><span>Ten annotation products for four datasets · Hugging Face</span></span><span class="res-go" aria-hidden="true">↗</span></a>
+          <p>Alongside the code we release precomputed annotations for four manipulation datasets, laid out as <code>&lt;dataset&gt;/&lt;product&gt;/&lt;split&gt;/&lt;task&gt;/</code> to mirror the source task and split directories. Each product directory is itself LeRobot-style (<code>data/</code>, <code>meta/</code>, <code>videos/</code>), so it opens next to the source with the same episode and frame indices.</p>
+          <div class="ds-wrap">
+            <table class="ds-table">
+              <thead><tr><th scope="col">Dataset</th><th scope="col">Domain</th><th scope="col">Splits</th><th scope="col">Tasks per product</th><th scope="col">Products</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">ABC-130K</th><td>Real world</td><td>train, val</td><td>96 + 85</td><td>10</td></tr>
+                <tr><th scope="row">AgiBotWorld</th><td>Real world</td><td>gripper-v3</td><td>83</td><td>10</td></tr>
+                <tr><th scope="row">RoboTwin</th><td>Simulation</td><td>clean, randomized</td><td>50 + 50</td><td>10</td></tr>
+                <tr><th scope="row">ABC-Sim</th><td>Simulation</td><td>train, val</td><td>all tasks</td><td>10</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">Depth, normals, edges and optical flow are video streams; DINOv2 and CLIP token grids, instance tracks, end-effector traces, subtasks and keyframes are Arrow tables with typed nested columns; camera poses are 16-float homogeneous transforms with quality flags. Schemas and coordinate conventions are in the <a href="https://github.com/Sage-PhysicalAI/FACET/blob/main/DAP/docs/output_contracts.md">output contracts</a>.</p>
+
+          <h2 id="next"><span class="kicker">Outlook</span>Explore with us</h2>
+          <p>FACET is a starting point, not a finished answer. Which samples help which learner, and which supervision is worth generating for it, are open questions, and they are cheap to ask now: a new selection rule only re-runs DFP, a new modality only runs one DAP node, and every result stays aligned with the same recordings. We are releasing the pipelines and the annotations so the community can explore these questions with us.</p>
+          <ul class="pts">
+            <li><strong>Try your own training recipes.</strong> Compose different selection policies and annotation subsets into training views for world models, VLAs or hierarchical policies, and share which combinations help.</li>
+            <li><strong>Bring your own data.</strong> A dataset adapter maps your fields and cameras onto the shared episode view; the filters and annotation nodes then run without code changes.</li>
+            <li><strong>Add filters and annotation models.</strong> New checks plug into DFP's filter interface, and new annotators into DAP's node contract with their own isolated runtimes. Contributions of filters, annotation nodes and training recipes are very welcome.</li>
+            <li><strong>Use the released annotations.</strong> Depth, normals, edges, flow, instance tracks, features, subtasks, camera poses and end-effector traces are aligned with the source recordings, ready to use as prediction targets, conditioning inputs or intermediate supervision.</li>
+          </ul>
+          <p><strong>What we are working on.</strong> We are extending dataset-level evaluation of annotation quality, controlled efficiency analysis, and paired multi-seed policy studies across more datasets and model architectures, including the instance and camera-pose products not yet covered by the policy study. New annotations, datasets and pipeline updates will be released as they are ready. Star or watch the <a href="https://github.com/Sage-PhysicalAI/FACET">GitHub repository</a> to follow along, and open an issue or pull request to tell us what you build.</p>
+
+          <h2 id="citation"><span class="kicker">Citation</span>BibTeX</h2>
+          <div class="bib">
+            <button type="button" class="bib-copy" aria-label="Copy BibTeX">Copy</button>
+<pre id="bibtex">@misc{facet2026,
+  title  = {{FACET}: An Efficient Toolkit for Robotics dataset
+            Filtering and Multimodal Annotation},
+  author = {Liu, Yu and Jiang, Feng and Zhu, Zhengbang and Xue, Yufei and
+            Sun, Yiming and Xin, Yue and Tang, Yang and Cao, Zhe and
+            Li, Zizun and Xu, Yingxian and Lu, Tao and Guo, Haoyu and
+            Zhang, Weinan and Zhou, Ming},
+  year   = {2026},
+  note   = {Technical report},
+  url    = {https://github.com/Sage-PhysicalAI/FACET}
+}</pre>
+          </div>
+        </div>
+        <div class="spacer"></div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>FACET</span>
+      <a href="https://github.com/Sage-PhysicalAI/FACET">GitHub ↗</a>
+      <a href="https://github.com/Sage-PhysicalAI/FACET/blob/main/THIRD_PARTY_LICENSES.md">Third-party models and licenses ↗</a>
+      <span>Built on LeRobot v3, Depth Anything 3, TransNormal-2, SAUGE, FreeFlow, DINOv2, CLIP, 4M, Qwen3-VL, SAM 3.1, FLORA, EasyHeC and nvdiffrast.</span>
+    </div>
+  </footer>
+</div>
+
+<!-- Plotly is served from this site and loaded without blocking: it used to come from a CDN as a
+     blocking script, which held back every script below (the step figures and the opening splash). -->
+<script src="anim.js?v=20261204-0631"></script>
+<script>
+  /* Plotly, the charts and KaTeX are megabytes of script to parse and then to render with. While
+     the opening splash plays they would take the main thread from its wall, so they start when it
+     is over (FACET_WHEN_HOME, defined by intro.js; without a splash, at once). charts.js runs once
+     Plotly is there, KaTeX's auto-render once KaTeX is. */
+  (function () {
+    var when = window.FACET_WHEN_HOME || function (fn) { fn(); };
+    function load(src, onload) {
+      var el = document.createElement("script");
+      el.src = src;
+      if (src.indexOf("https://") === 0) el.crossOrigin = "anonymous";
+      el.onload = onload;
+      document.head.appendChild(el);
+    }
+    when(function () {
+      load("assets/vendor/plotly-2.35.2.min.js", function () { load("charts.js?v=20261204-0631"); });
+      load("https://cdn.jsdelivr.net/npm/katex@0.13.11/dist/katex.min.js", function () {
+        load("https://cdn.jsdelivr.net/npm/katex@0.13.11/dist/contrib/auto-render.min.js", function () {
+          renderMathInElement(document.body, {delimiters: [{left: '\\[', right: '\\]', display: true}, {left: '\\(', right: '\\)', display: false}]});
+        });
+      });
+    });
+  })();
+</script>
+<script src="extras.js?v=20261203-0830"></script>
+<script src="nav.js?v=20261203-0830"></script>
+</body>
+</html>

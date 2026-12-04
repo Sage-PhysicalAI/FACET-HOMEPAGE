@@ -1,0 +1,17 @@
+{
+  "benchmark": {
+    "C2C": "clean scenes, seen instructions",
+    "C2R": "randomized scenes, unseen instructions"
+  },
+  "baseline": { "name": "Baseline (RGB)", "c2c": 70.56, "c2r": 4.24 },
+  "arms": [
+    { "name": "Depth", "product": "depth", "axis": "geometry", "c2c": 73.08, "c2r": 4.46 },
+    { "name": "Edge", "product": "edge", "axis": "geometry", "c2c": 72.68, "c2r": 4.90 },
+    { "name": "Surface Normal", "product": "normal", "axis": "geometry", "c2c": 71.50, "c2r": 4.72 },
+    { "name": "Optical Flow", "product": "flow", "axis": "motion", "c2c": 73.08, "c2r": 5.32 },
+    { "name": "DINOv2", "product": "dinov2", "axis": "semantic", "c2c": 71.84, "c2r": 4.08 },
+    { "name": "CLIP", "product": "clip", "axis": "semantic", "c2c": 70.54, "c2r": 4.00 },
+    { "name": "EE Trace", "product": "ee", "axis": "embodiment", "c2c": 71.42, "c2r": 3.92 },
+    { "name": "Subtask Semantics", "product": "subtask", "axis": "plan", "c2c": 71.34, "c2r": 3.70 }
+  ]
+}
