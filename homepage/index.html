@@ -263,7 +263,7 @@
             <figcaption><strong>Figure 3.</strong> Diagnostic trace of all ten DFP checks: seven real flagged instances and three passing episode-level checks. The lower bar depicts episode-level retained intervals with the plotted temporal window marked in navy.</figcaption>
           </figure>
 
-          <p>Across four large corpora (6,733 h, 721.1M frames), the five trajectory checks flag 10.62%–22.46% of frames after deduplication, and the dominant defect depends on how data was collected: trend misalignment dominates ABC-130K (17.12%), idle-head trimming dominates AgiBotWorld (8.04%) and RoboTwin (8.41%); per-dataset totals are in Table 1. Filtering all 3,586 h of ABC-130K takes about three hours on one 32-CPU machine.</p>
+          <p>Across four large corpora (6,733 h, 721.1M frames), the five trajectory checks flag 10.69%–22.46% of frames after deduplication, and the dominant defect depends on how data was collected: trend misalignment dominates ABC-130K (17.12%), idle-head trimming dominates AgiBotWorld (8.04%) and RoboTwin (8.41%); per-dataset totals are in Table 1. Filtering all 3,586 h of ABC-130K takes about three hours on one 32-CPU machine.</p>
 
 
 
@@ -273,7 +273,7 @@
               <tbody>
                 <tr><th scope="row">ABC-130K</th><td>3,586</td><td>387.33</td><td><strong>22.46%</strong></td><td>2,781</td><td>300.32</td><td>2h 59m</td></tr>
                 <tr><th scope="row">AgiBotWorld</th><td>2,622</td><td>283.15</td><td><strong>13.65%</strong></td><td>2,264</td><td>244.50</td><td>3h 12m</td></tr>
-                <tr><th scope="row">RoboTwin</th><td>112</td><td>6.08</td><td><strong>10.62%</strong></td><td>101</td><td>5.43</td><td>11m</td></tr>
+                <tr><th scope="row">RoboTwin</th><td>112</td><td>6.08</td><td><strong>10.69%</strong></td><td>100</td><td>5.43</td><td>11m</td></tr>
                 <tr><th scope="row">ABC-Sim</th><td>413</td><td>44.55</td><td><strong>11.04%</strong></td><td>367</td><td>39.63</td><td>1h 37m</td></tr>
               </tbody>
             </table>
@@ -380,7 +380,7 @@
           </figure>
 
           <h2 id="policy"><span class="kicker">Policy Study</span>A first look at generated supervision in policy training</h2>
-          <div class="callout"><strong>Protocol.</strong> A shared Fast-WAM baseline (<em>B</em>) is trained on clean RoboTwin (50 tasks × 50 episodes) and compared with single-modality arms (<em>B+X</em>) that add a prediction head or adapter for one DAP product. Auxiliary heads are dropped at export, so every policy sees the same RGB, proprioceptive state and language at deployment. Final checkpoints are evaluated closed loop for 100 episodes per task in <strong>C2C</strong> (clean scenes, seen instructions) and <strong>C2R</strong> (randomized scenes, unseen instructions). The study is exploratory: each arm uses one training seed and independently admitted scenes, so the results indicate where to look next rather than an established ranking of modalities.</div>
+          <div class="callout"><strong>Protocol.</strong> A shared Fast-WAM baseline (<em>B</em>) is trained on clean RoboTwin (50 tasks × 50 episodes) and compared with single-modality arms (<em>B+X</em>) that add a prediction head or adapter for one DAP product. Auxiliary heads are dropped at export, so every policy sees the same RGB, proprioceptive state and language at deployment. Final checkpoints are evaluated closed loop for 100 episodes per task in <strong>C2C</strong> (clean scenes, seen instructions) and <strong>C2R</strong> (randomized scenes, unseen instructions).</div>
 
 <figure class="anim" id="fig-policy">
             <div class="anim-stage"></div>
@@ -408,7 +408,7 @@
 
           <h2 id="start"><span class="kicker">Open Source</span>Use it, then extend it</h2>
           <a class="res-link" href="https://github.com/Sage-PhysicalAI/FACET"><svg class="res-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.9 10.9c.6.1.8-.2.8-.5v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.4-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.2 4.7 18.2 5 18.2 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.6.8.5A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg><span class="res-t"><b>Sage-PhysicalAI/FACET</b><span>Code, configurations and documentation for DFP and DAP · GitHub</span></span><span class="res-go" aria-hidden="true">↗</span></a>
-          <p>DFP and DAP live in one repository but share no code: each has its own configuration, tests and bilingual documentation stricter. Unit tests need no real data and no GPU.</p>
+          <p>DFP and DAP live in one repository but share no code: each has its own configuration, tests and bilingual documentation. Unit tests need no real data and no GPU.</p>
 
           <div class="repo-grid">
 <pre class="repo"><span class="c">FACET/</span>
