@@ -380,7 +380,7 @@
           </figure>
 
           <h2 id="policy"><span class="kicker">Policy Study</span>A first look at generated supervision in policy training</h2>
-          <div class="callout"><strong>Protocol.</strong> A shared Fast-WAM baseline (<em>B</em>) is trained on clean RoboTwin (50 tasks × 50 episodes) and compared with single-modality arms (<em>B+X</em>) that add a prediction head or adapter for one DAP product. Auxiliary heads are dropped at export, so every policy sees the same RGB, proprioceptive state and language at deployment. Final checkpoints are evaluated closed loop for 100 episodes per task in <strong>C2C</strong> (clean scenes, seen instructions) and <strong>C2R</strong> (randomized scenes, unseen instructions).</div>
+          <div class="callout"><strong>Protocol.</strong> A shared Fast-WAM baseline (<em>B</em>) is trained on clean RoboTwin (50 tasks × 50 episodes) and compared with single-modality variants (<em>B+X</em>) that add a prediction head or adapter for one DAP product. Auxiliary heads are dropped at export, so every policy sees the same RGB, proprioceptive state and language at deployment. Final checkpoints are evaluated closed loop for 100 episodes per task in <strong>C2C</strong> (clean scenes, seen instructions) and <strong>C2R</strong> (randomized scenes, unseen instructions).</div>
 
 <figure class="anim" id="fig-policy">
             <div class="anim-stage"></div>
@@ -392,18 +392,18 @@
               <button type="button" class="icon-btn anim-play" aria-label="Pause"></button>
             </div>
             <div class="anim-cap">
-              <p><strong>1. Baseline.</strong> The RGB-only policy succeeds on 70.56% of C2C episodes and 4.24% under C2R. Each board holds 100 dots, one per percentage point of task-macro success, so the gap between the two settings is itself the picture. The eight arms below add one DAP product as an auxiliary training target.</p>
-              <p hidden><strong>2. C2C.</strong> On clean scenes with seen instructions, dense geometry and motion targets gain most: optical flow and depth +2.52 pp, edge +2.12 pp. The left board adds the leading change to the baseline. Click an arm to see its own change.</p>
+              <p><strong>1. Baseline.</strong> The RGB-only policy succeeds on 70.56% of C2C episodes and 4.24% under C2R. Each board holds 100 dots, one per percentage point of task-macro success, so the gap between the two settings is itself the picture. The eight variants below add one DAP product as an auxiliary training target.</p>
+              <p hidden><strong>2. C2C.</strong> On clean scenes with seen instructions, dense geometry and motion targets gain most: optical flow and depth +2.52 pp, edge +2.12 pp. The left board adds the leading change to the baseline. Click a variant to see its own change.</p>
               <p hidden><strong>3. C2R.</strong> Under randomized scenes and unseen instructions the gains shrink: flow +1.08 pp, edge +0.66 pp, normal +0.48 pp, depth +0.22 pp. The higher-level targets and CLIP fall below the baseline.</p>
-              <p hidden><strong>4. Transfer.</strong> Both changes of each arm on one axis, ranked by C2R: the hollow ring is its C2C change, the filled dot its C2R change. The four dense-signal arms stay above the baseline; the higher-level targets keep their C2C gain but lose it under the shift, and CLIP trails the baseline in both settings.</p>
+              <p hidden><strong>4. Transfer.</strong> Both changes of each variant on one axis, ranked by C2R: the hollow ring is its C2C change, the filled dot its C2R change. The four dense-signal variants stay above the baseline; the higher-level targets keep their C2C gain but lose it under the shift, and CLIP trails the baseline in both settings.</p>
             </div>
-            <figcaption><strong>Figure 8.</strong> Closed-loop task-macro success-rate change (percentage points) relative to the RGB-only baseline (C2C 70.56%, C2R 4.24%) for eight auxiliary products, colored by annotation axis. Each dot of a board is one percentage point; in the last step the C2C (hollow) and C2R (filled) change of each arm share one axis, ranked by C2R.</figcaption>
+            <figcaption><strong>Figure 8.</strong> Closed-loop task-macro success-rate change (percentage points) relative to the RGB-only baseline (C2C 70.56%, C2R 4.24%) for eight auxiliary products, colored by annotation axis. Each dot of a board is one percentage point; in the last step the C2C (hollow) and C2R (filled) change of each variant share one axis, ranked by C2R.</figcaption>
           </figure>
 
           <ul class="pts">
             <li><strong>Dense geometry and motion targets showed the largest gains.</strong> Optical flow and depth reach 73.08% in C2C (+2.52 pp), followed by edges (+2.12 pp) and normals (+0.94 pp); all four stay positive under C2R, led by optical flow (+1.08 pp, 5.32%).</li>
             <li><strong>Higher-level targets transfer less.</strong> DINOv2 (+1.28 pp), end-effector traces (+0.86 pp) and subtasks (+0.78 pp) improve C2C but turn slightly negative under C2R (−0.16 to −0.54 pp); CLIP trails the baseline in both.</li>
-            <li><strong>The out-of-distribution gap remains.</strong> C2R success stays ≤ 5.32% for every arm; a single auxiliary loss does not bridge a joint visual and linguistic shift.</li>
+            <li><strong>The out-of-distribution gap remains.</strong> C2R success stays ≤ 5.32% for every variant; a single auxiliary loss does not bridge a joint visual and linguistic shift.</li>
           </ul>
 
           <h2 id="start"><span class="kicker">Open Source</span>Use it, then extend it</h2>
@@ -489,7 +489,7 @@
 
 <!-- Plotly is served from this site and loaded without blocking: it used to come from a CDN as a
      blocking script, which held back every script below (the step figures and the opening splash). -->
-<script src="anim.js?v=20261204-0631"></script>
+<script src="anim.js?v=20261205-0845"></script>
 <script>
   /* Plotly, the charts and KaTeX are megabytes of script to parse and then to render with. While
      the opening splash is on screen they would take the main thread from its wall, so they start

@@ -906,11 +906,11 @@ var FK = (function () {
   /* Four steps on one stage. 1 Baseline: two boards of 100 dots stand for 100 episodes of a
      benchmark, one percentage point per dot; they light up to the RGB-only policy's success
      (C2C 70.56%, C2R 4.24%), so the gap between the settings is the picture. 2 C2C and
-     3 C2R: each arm's change from the baseline grows as a bar in its benchmark's panel, and
+     3 C2R: each variant's change from the baseline grows as a bar in its benchmark's panel, and
      that benchmark's board takes on the leading change. 4 Transfer: the two panels fold into
-     one axis and each arm becomes a dumbbell from its C2C change (hollow) to its C2R change
-     (filled); the rows re-rank by C2R, so the arms that fall behind the baseline cross the
-     zero line in front of the reader. Clicking an arm puts its own two changes on the boards. */
+     one axis and each variant becomes a dumbbell from its C2C change (hollow) to its C2R change
+     (filled); the rows re-rank by C2R, so the variants that fall behind the baseline cross the
+     zero line in front of the reader. Clicking a variant puts its own two changes on the boards. */
   var PP_RANGE = [-0.8, 2.9];                                   // change from the baseline, in pp, on a desktop axis
   var PP_RANGE_PHONE = [-0.8, 3.2];                             // the same on a phone, where both bars share one axis
   var PP_TICKS = [-0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3];
@@ -1045,7 +1045,7 @@ var FK = (function () {
       txt(axM, "C2R", { x: lx + 60, y: ly + 4, "font-size": 11.5, fill: C.navy });
     }
 
-    /* one row per arm: name, a bar in each panel, the two markers of the folded row, value labels */
+    /* one row per variant: name, a bar in each panel, the two markers of the folded row, value labels */
     var cy = w ? 15 : 17;
     arms.forEach(function (a) {
       var g = a.g = mk(svg, "g", { "data-step": 0, "data-delay": 1.0 + a.rc * .07, cursor: "pointer", role: "button", "pointer-events": "none" });
@@ -1078,7 +1078,7 @@ var FK = (function () {
       .concat(w ? [] : [["C2C: upper bar", "#64748B"], ["C2R: lower bar", "#CBD5E1"]]));
     if (w) {
       var rows = [[base.name, base.c2c.toFixed(2) + "%", "\u2014", base.c2r.toFixed(2) + "%", "\u2014"]].concat(arms.map(function (a) { return [a.name, a.c2c.toFixed(2) + "%", signed(a.dc) + " pp", a.c2r.toFixed(2) + "%", signed(a.dr) + " pp"]; }));
-      tableView(fig, ["Arm", "C2C success", "C2C \u0394", "C2R success", "C2R \u0394"], rows, "Task-macro success rate over 100 episodes per task; \u0394 is relative to the RGB-only baseline.");
+      tableView(fig, ["Variant", "C2C success", "C2C \u0394", "C2R success", "C2R \u0394"], rows, "Task-macro success rate over 100 episodes per task; \u0394 is relative to the RGB-only baseline.");
     }
   }
 
@@ -1087,7 +1087,7 @@ var FK = (function () {
     var w = svg.__wide, arms = S.arms, base = S.base, side = w ? 5 : 4;
     var P = picked ? arms.filter(function (a) { return a.product === picked; })[0] : null;
     /* boards: the baseline lights up in step 1; from step 2 (C2C) and step 3 (C2R) each board
-       adds the leading change, or the clicked arm's own */
+       adds the leading change, or the clicked variant's own */
     var aC = P || S.topC[0], aR = P || S.topR[0];
     var u1 = ease((t - .35) / 1.7), u2 = ease((t - START[1] - 1.5)), u3 = ease((t - START[2] - 1.5));
     var gC = P ? P.dc : aC.dc, gR = P ? P.dr : aR.dr;
@@ -1237,6 +1237,6 @@ FK.run({ id: "mx", data: "assets/data/walkthrough.json", T: 21.6, START: START3,
 FK.run({ id: "fig-filters", data: "assets/data/filters.json", T: 36.2, START: START10, REST: 35.6, swap: true, build: FK.buildFilters, label: "The ten DFP checks on real episodes" });
 FK.run({ id: "fig-records", data: "assets/data/records.json", T: 12, START: START_REC, REST: 11.4, build: FK.buildRecords, draw: FK.drawRecords, label: "Multi-granularity records for first five frames of episode 713" });
 FK.run({ id: "fig-products", T: 12, START: [0, 3.6, 7.4], REST: 11.4, build: FK.buildProducts, draw: FK.drawProducts, label: "Ten annotation products across six axes" });
-// Figure 8: the baseline counts up, C2C and C2R each get 5.8 s, then the panels fold and re-rank; a click on an arm jumps to the folded view.
+// Figure 8: the baseline counts up, C2C and C2R each get 5.8 s, then the panels fold and re-rank; a click on a variant jumps to the folded view.
 FK.run({ id: "fig-policy", data: "assets/data/policy.json", T: 23.6, START: FK.START_POLICY, REST: 23.0, pickAt: 17.6, build: FK.buildPolicy, draw: FK.drawPolicy,
          label: "Closed-loop success-rate change from the RGB-only baseline for eight auxiliary products" });
