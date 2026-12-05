@@ -34,9 +34,12 @@
    played once and discarded. Its stage is sticky over a track 155 svh tall. The scroll dissolves
    the wall into the page: it blurs and grows a little, the page's white comes over it, and then
    the stage leaves with the end of its track as the page arrives under it. Scrolled back up, the
-   wall is there again and flows on. The Enter button (or Enter / Esc on the keyboard) scrolls
-   into the page. The page's heavy parts start through FACET_WHEN_HOME below once the visitor is
-   on the way in, or after PLAY_MS. */
+   wall is there again and flows on. One push of a wheel, a trackpad or a finger carries the
+   visitor through the whole dissolve into the page, and a pull down at the top of the page glides
+   back into the scene (the Enter button, Enter/Esc, PageDown/PageUp and arrow keys do the same);
+   a visitor who stays on the wall is carried into the page after PLAY_MS. The page's heavy parts
+   wait behind FACET_WHEN_HOME until the page has arrived, and then load when the part of the page
+   that needs them approaches (see the loader in index.html). */
 (function () {
   var root = document.getElementById("intro");
   var btn = root && root.querySelector(".intro-enter");
@@ -74,7 +77,7 @@
     var shown = Math.max(window.innerWidth || BASE_W, BASE_W) * (window.devicePixelRatio || 1);
     return Math.max(1, Math.min(MAX_SCALE, Math.round(shown / BASE_W * 4) / 4));
   }
-  var PLAY_MS = 15000;                      // this long the wall has the main thread to itself, should the visitor stay on it
+  var PLAY_MS = 15000;                      // a visitor who stays on the wall is carried into the page after this long
   var TINT = [0.47, 0.67, 0.94];            // the glass tint, as rgb in 0..1
 
   /* ---------- the surface ---------- */
@@ -448,7 +451,7 @@
       canvas.addEventListener("webglcontextlost", function (event) { event.preventDefault(); if (running) held = performance.now() - t0; running = false; });
       canvas.addEventListener("webglcontextrestored", function () { setupGL(); if (current) upload(current); resume(); });
     }
-    idle = window.setTimeout(home, PLAY_MS);  // a visitor who stays on the wall must not keep the page from getting ready
+    idle = window.setTimeout(autoEnter, PLAY_MS);  // a visitor who stays on the wall is carried into the page by itself
     if (PREVIEW) decode(PREVIEW.src, 1);
     decode(ATLAS.src, 2);
     window.__intro = function () {           // for checks: how the wall is being drawn and from what
@@ -473,22 +476,132 @@
     running = true;
     raf = requestAnimationFrame(frame);
   }
-  /* Into the page: the scroll glides to where the page begins. */
+  /* One push of a wheel, a trackpad or a finger completes a transition in either direction: a
+     push up at the scene glides into the page, and a pull down at the top of the page glides back
+     into the scene. The push's leftover momentum is consumed, so each side lands at its top
+     instead of scrolling past it. */
+  var entering = false, returning = false, swallowUntil = 0, glideTimer = null;
+  function beginEnter() {
+    if (entering || returning || covered) return;
+    entering = true;
+    glideSafety();
+    enter();
+  }
+  function beginReturn() {
+    if (entering || returning) return;
+    returning = true;
+    glideSafety();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  /* A glide that is interrupted (the scrollbar, an anchor jump) must not hold the gestures. */
+  function glideSafety() {
+    if (glideTimer) window.clearTimeout(glideTimer);
+    glideTimer = window.setTimeout(function () {
+      glideTimer = null;
+      entering = false;
+      returning = false;
+    }, 3000);
+  }
+  /* Into the page: the scroll glides to where the page begins. The page's heavy parts (Plotly,
+     charts, KaTeX) are not started here: parsing them blocks the main thread for seconds and
+     would stall the glide itself. They start when the page has arrived (updateScene), with a
+     fallback for a glide that never fires a scroll event. */
   function enter() {
-    home();
+    if (idle) { window.clearTimeout(idle); idle = null; }   // once the visitor enters, the page need not carry them in later
     window.scrollTo({ top: paperTop(), behavior: "smooth" });
+    window.setTimeout(home, 2000);
+  }
+  /* A visitor who stays on the wall reaches the page by itself. The glide is skipped when the
+     visitor has already scrolled into the scene (they are in charge then), and the page's heavy
+     parts start either way. */
+  function autoEnter() {
+    idle = null;
+    if (covered || progress > 0.02) { home(); return; }
+    beginEnter();
+  }
+
+  /* The top of the page, plus a band just above it: the pull that crosses the page's top is
+     still the same gesture, so it completes the return instead of leaving the wall half dissolved. */
+  function atPageTop() {
+    var y = window.pageYOffset || 0, top = paperTop();
+    return y >= top - 160 && y <= top + 2;
+  }
+
+  /* ---------- the gestures: one push completes the transition ---------- */
+  var touchY = null, gesturesArmed = false;
+  function onWheel(e) {
+    if (e.ctrlKey || e.metaKey) return;             // pinch-zoom, not a push
+    if (entering || returning) { e.preventDefault(); return; }   // a glide owns the scroll; its momentum must not disturb it
+    if (performance.now() < swallowUntil) { e.preventDefault(); return; }
+    if (e.deltaY > 0) {                             // pushing up asks for the page
+      if (covered) return;                          // the page scrolls normally
+      e.preventDefault();
+      beginEnter();
+    } else if (e.deltaY < 0 && atPageTop()) {       // pulling down at the page's top asks for the scene
+      e.preventDefault();
+      beginReturn();
+    }
+  }
+  function onTouchStart(e) { touchY = e.touches.length === 1 ? e.touches[0].clientY : null; }
+  function onTouchMove(e) {
+    if (entering || returning || performance.now() < swallowUntil) { e.preventDefault(); return; }
+    if (touchY === null || e.touches.length !== 1) return;
+    var dy = e.touches[0].clientY - touchY;         // > 0: the finger moves down
+    if (dy < -10) {                                 // pushing up asks for the page
+      if (covered) return;                          // the page scrolls normally
+      e.preventDefault();
+      beginEnter();
+    } else if (dy > 10 && atPageTop()) {            // pulling down at the page's top asks for the scene
+      e.preventDefault();
+      beginReturn();
+    }
+  }
+  function onTouchEnd() { touchY = null; }
+  function onNavKey(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (entering || returning) {
+      if (/^(PageDown|PageUp|ArrowDown|ArrowUp| |Home)$/.test(e.key)) e.preventDefault();
+      return;
+    }
+    if (e.key === "PageDown" || e.key === "ArrowDown" || e.key === " ") {   // the same push, on the keyboard
+      if (covered) return;
+      e.preventDefault();
+      beginEnter();
+    } else if ((e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home") && atPageTop()) {
+      e.preventDefault();
+      beginReturn();
+    }
+  }
+  function armGestures() {
+    if (gesturesArmed) return;
+    gesturesArmed = true;
+    window.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("keydown", onNavKey);
+  }
+  function disarmGestures() {
+    if (!gesturesArmed) return;
+    gesturesArmed = false;
+    window.removeEventListener("wheel", onWheel);
+    window.removeEventListener("touchstart", onTouchStart);
+    window.removeEventListener("touchmove", onTouchMove);
+    window.removeEventListener("touchend", onTouchEnd);
+    window.removeEventListener("keydown", onNavKey);
   }
   function onKey(e) {
     /* Keyboard users get the same affordance as the button: Enter goes into the page, and Esc is
        kept as the other key that does. Once the page has covered the wall, keys are the page's. */
     if (covered || (e.key !== "Enter" && e.key !== "Escape")) return;
     e.preventDefault();
-    enter();
+    beginEnter();
   }
 
   /* The page keeps its heavy work (charts, figures, formulas) off the main thread while the wall
      is on screen: FACET_WHEN_HOME runs a function at once when there is no splash, and otherwise
-     once the visitor is on the way into the page, or after PLAY_MS. */
+     once the page has arrived (starting it earlier would stall the scroll that brings it in),
+     or after PLAY_MS. */
   var pending = [], homed = false;
   function home() {
     if (homed) return;
@@ -521,13 +634,26 @@
     root.classList.toggle("is-faded", shown < 0.999);     // faded, the copy must not take clicks
     /* while the scene is on screen, the page's fixed section rail stays hidden (see style.css) */
     document.documentElement.classList.toggle("is-intro-scene", p < 1);
-    if (p >= 0.3) home();                                  // the page is about to arrive: it may start its heavy work
-    var nowCovered = y >= top + 16;
+    if (p >= 1) home();                                    // the page has arrived: it may start its heavy work
+    var nowCovered = y >= top;                             // the stage's bottom edge has left the screen (Enter lands exactly here)
     if (nowCovered !== covered) {
       covered = nowCovered;
       root.classList.toggle("is-covered", covered);
-      if (covered) stop(); else resume();
+      if (covered) {
+        stop();
+        entering = false;
+        swallowUntil = performance.now() + 450; // what is left of the push's momentum, not a scroll of the page
+      } else {
+        resume();
+      }
     }
+    if (returning && y <= 0) {                  // the pull has brought the scene back
+      returning = false;
+      swallowUntil = performance.now() + 450;
+    }
+    /* The scene takes the gestures, and so does the top of the page (where a pull returns to
+       the scene); deeper in the page the browser owns the wheel. */
+    if (!covered || y <= top + 300) armGestures(); else disarmGestures();
   }
   function queueScene() {
     if (sceneQueued) return;
@@ -539,7 +665,7 @@
   window.addEventListener("load", queueScene);
   document.addEventListener("DOMContentLoaded", queueScene);
 
-  btn.addEventListener("click", enter);
+  btn.addEventListener("click", beginEnter);
   window.addEventListener("keydown", onKey);
 
   if (reduceMotion) {
@@ -549,7 +675,7 @@
   }
   root.classList.add("is-on");
   root.removeAttribute("aria-hidden");       // the markup hides it; the scene is part of the page, and its Enter button must be reachable
-  window.FACET_WHEN_HOME = function (fn) { pending.push(fn); };
+  window.FACET_WHEN_HOME = function (fn) { if (homed) fn(); else pending.push(fn); };   // lazy work may ask after the page has arrived
   start();
   queueScene();
 })();

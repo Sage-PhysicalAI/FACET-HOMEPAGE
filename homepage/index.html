@@ -31,14 +31,16 @@
        splash; like the fonts it loads without blocking the first paint. -->
   <link rel="stylesheet" href="assets/vendor/katex-0.13.11/katex.min.css" media="print" onload="this.media='all'"/>
   <noscript><link rel="stylesheet" href="assets/vendor/katex-0.13.11/katex.min.css"/></noscript>
-  <link rel="stylesheet" href="style.css?v=20261204-1515"/>
+  <link rel="stylesheet" href="style.css?v=20261205-1200"/>
 </head>
 <body>
 <!-- Opening splash: a wall of tiles flowing like glass, each one an annotation product (or
      the source RGB) of a released robot episode. It is the first scene of the page and stays
      in it: the stage is sticky while the first part of the page scrolls, the scroll dissolves
-     the wall into the page, and scrolling back up brings the wall back. Enter FACET (or Enter /
-     Esc) scrolls into the page. -->
+     the wall into the page, and scrolling back up brings the wall back. One push of a wheel, a
+     trackpad or a finger completes the dissolve into the page; a pull down at the top of the
+     page glides back into the scene (Enter FACET, Enter/Esc and PageDown/PageUp work too), and
+     a visitor who stays is carried in after 15 s. -->
 <div class="intro" id="intro" aria-hidden="true">
   <div class="intro-sticky">
     <canvas class="intro-canvas"></canvas>
@@ -58,7 +60,7 @@
      is photographic from its first frame, and swaps in assets/intro/tiles.jpg when it arrives.
      While the splash is on screen, the page's heavy scripts wait (see the end of the body). -->
 <script src="assets/intro/tiles-preview.js?v=20261204-1138"></script>
-<script src="intro.js?v=20261204-1515"></script>
+<script src="intro.js?v=20261205-1600"></script>
 <div class="layout">
   <nav class="navbar">
     <div class="container nav-links">
@@ -108,7 +110,7 @@
 
         <div class="Post_content">
           <figure class="cover">
-            <img src="assets/hero.jpg?v=20261203-0340" width="1920" height="960" alt="FACET overview: the FACET title surrounded by examples of its ten annotation types on real and simulated robot data, namely RGB source frames, depth, surface normals, edges, optical flow, instance tracks, DINOv2 and CLIP features, end-effector traces and subtask descriptions, with dashed boxes marking frames that filtering excluded"/>
+            <img src="assets/hero.jpg?v=20261203-0340" width="1920" height="960" loading="lazy" decoding="async" alt="FACET overview: the FACET title surrounded by examples of its ten annotation types on real and simulated robot data, namely RGB source frames, depth, surface normals, edges, optical flow, instance tracks, DINOv2 and CLIP features, end-effector traces and subtask descriptions, with dashed boxes marking frames that filtering excluded"/>
           </figure>
 
           <p class="tldr"><strong>TL;DR</strong> Large, diverse robot datasets only become useful training data once two questions are answered for each learner: <em>which samples</em> should it train on, and <em>what supervision</em> does it need beyond raw RGB, states and actions? <strong>FACET</strong> is an open-source, composable toolkit that answers them with two independently configurable pipelines: <span class="tag dfp">DFP</span> filters with ten trajectory, video and cross-modal checks and records why each interval is excluded, and <span class="tag dap">DAP</span> generates ten annotation types spanning geometry, motion, visual features, objects, task structure and robot kinematics. Both run on the same unchanged LeRobot v3 recordings and keep their outputs at source coordinates, so filtering results and annotations can be updated, reused and combined into a training view for each model. Layered configuration and isolated runtimes make the toolkit easy to extend, and storage-aware execution makes it fast at scale.</p>
@@ -489,12 +491,14 @@
 
 <!-- Plotly is served from this site and loaded without blocking: it used to come from a CDN as a
      blocking script, which held back every script below (the step figures and the opening splash). -->
-<script src="anim.js?v=20261205-0845"></script>
+<script src="anim.js?v=20261205-1600"></script>
 <script>
   /* Plotly, the charts and KaTeX are megabytes of script to parse and then to render with. While
-     the opening splash is on screen they would take the main thread from its wall, so they start
-     when the visitor is on the way past it (FACET_WHEN_HOME, defined by intro.js; without a
-     splash, at once). charts.js runs once Plotly is there, KaTeX's auto-render once KaTeX is. */
+     the opening splash is on screen they would take the main thread from its wall, and once the
+     page is up they are not needed until the visitor approaches the part that uses them. Each
+     therefore loads when that part comes within a screen of the viewport, and FACET_WHEN_HOME
+     (defined by intro.js; without a splash, at once) still holds it back until the splash is
+     over. charts.js runs once Plotly is there, KaTeX's auto-render once KaTeX is. */
   (function () {
     var when = window.FACET_WHEN_HOME || function (fn) { fn(); };
     function load(src, onload) {
@@ -504,8 +508,19 @@
       el.onload = onload;
       document.head.appendChild(el);
     }
-    when(function () {
+    /* run `fn` when `el` is within `margin` of the viewport (or at once where that cannot be known) */
+    function whenNear(el, margin, fn) {
+      function go() { when(fn); }
+      if (!el || !("IntersectionObserver" in window)) { go(); return; }
+      var obs = new IntersectionObserver(function (entries) {
+        if (entries[entries.length - 1].isIntersecting) { obs.disconnect(); go(); }
+      }, { rootMargin: margin });
+      obs.observe(el);
+    }
+    whenNear(document.getElementById("fig-exec-perf"), "1000px 0px", function () {
       load("assets/vendor/plotly-2.35.2.min.js", function () { load("charts.js?v=20261204-0631"); });
+    });
+    whenNear(document.getElementById("model"), "1000px 0px", function () {
       load("assets/vendor/katex-0.13.11/katex.min.js", function () {
         load("assets/vendor/katex-0.13.11/auto-render.min.js", function () {
           renderMathInElement(document.body, {delimiters: [{left: '\\[', right: '\\]', display: true}, {left: '\\(', right: '\\)', display: false}]});

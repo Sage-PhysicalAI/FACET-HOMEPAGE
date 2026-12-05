@@ -1211,8 +1211,19 @@ var FK = (function () {
     /* text widths are measured when a figure is built; if the web fonts arrive later than
        that, build once more so the layout is measured with them */
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", function () { clearTimeout(rt); rt = setTimeout(function () { wide = null; build(); render(); }, 150); });
-    if (o.data) whenHome(function () { fetch(o.data).then(function (r) { return r.json(); }).then(function (d) { data = d; build(); render(); sync(); }); });
-    else whenHome(function () { data = {}; build(); render(); sync(); });
+    /* A figure fetches and builds when it approaches the viewport, not while it is far below it
+       (and never before the splash is over), so the page does not build five SVG figures at once
+       as soon as the visitor arrives. */
+    function loadData() {
+      if (o.data) fetch(o.data).then(function (r) { return r.json(); }).then(function (d) { data = d; build(); render(); sync(); });
+      else { data = {}; build(); render(); sync(); }
+    }
+    if ("IntersectionObserver" in window) {
+      var loadObs = new IntersectionObserver(function (es) {
+        if (es[es.length - 1].isIntersecting) { loadObs.disconnect(); whenHome(loadData); }
+      }, { rootMargin: "1200px 0px" });
+      loadObs.observe(fig);
+    } else whenHome(loadData);
     window.__anims = window.__anims || {};
     window.__anims[o.id] = function (s, key) { held = true; want = false; started = true; picked = key === undefined ? picked : key; sync(); t = s; render(); };
   }
